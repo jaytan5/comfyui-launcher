@@ -34,10 +34,17 @@ class TerminalSession:
             start = self.offset - len(self.output)
             reset = session != self.session or cursor < start or cursor > self.offset
             cursor = start if reset else max(start, cursor)
-            return {"session": self.session, "running": self.process is not None and self.process.poll() is None,
-                    "busy": self.busy, "closing": self.closing, "cwd": self.cwd,
-                    "pid": self.process.pid if self.process and self.process.poll() is None else None,
-                    "text": self.output[cursor - start:], "cursor": self.offset, "reset": reset}
+            return {
+                "session": self.session,
+                "running": self.process is not None and self.process.poll() is None,
+                "busy": self.busy,
+                "closing": self.closing,
+                "cwd": self.cwd,
+                "pid": self.process.pid if self.process and self.process.poll() is None else None,
+                "text": self.output[cursor - start:],
+                "cursor": self.offset,
+                "reset": reset,
+            }
 
     def start(self, cwd, python=None):
         with self.lock:
@@ -57,29 +64,34 @@ class TerminalSession:
 [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
 $OutputEncoding = [Console]::OutputEncoding
 $ProgressPreference = 'SilentlyContinue'
-function global:__ComfyLauncherReady {
+function global:__ComfyLauncherReady_SESSION {
     $info = @{cwd = (Get-Location).Path} | ConvertTo-Json -Compress
     [Console]::Write([char]30 + 'MARKER' + $info + [char]31)
 }
-__ComfyLauncherReady
-while ($null -ne ($__comfyLine = [Console]::ReadLine())) {
+__ComfyLauncherReady_SESSION
+while ($null -ne ($__comfyLine_SESSION = [Console]::ReadLine())) {
     try {
-        $__comfyRequest = ConvertFrom-Json -InputObject $__comfyLine -ErrorAction Stop
-        . ([ScriptBlock]::Create([string]$__comfyRequest.command)) | Out-Default
+        $__comfyReq_SESSION = ConvertFrom-Json -InputObject $__comfyLine_SESSION -ErrorAction Stop
+        . ([ScriptBlock]::Create([string]$__comfyReq_SESSION.command)) | Out-Default
     } catch {
         $_ | Out-String | ForEach-Object { [Console]::WriteLine($_) }
     }
-    __ComfyLauncherReady
+    $ErrorActionPreference = 'Continue'
+    __ComfyLauncherReady_SESSION
 }
-'''.replace("MARKER", marker)
-            command = [str(executable), "-NoLogo", "-NoProfile", "-NonInteractive", "-OutputFormat", "Text", "-EncodedCommand",
-                       base64.b64encode(script.encode("utf-16-le")).decode("ascii")]
+'''.replace("MARKER", marker).replace("SESSION", session[:12])
+            command = [
+                str(executable), "-NoLogo", "-NoProfile", "-NonInteractive", "-OutputFormat", "Text",
+                "-EncodedCommand", base64.b64encode(script.encode("utf-16-le")).decode("ascii"),
+            ]
             env = os.environ.copy()
-            env.update(PYTHONIOENCODING="utf-8", PYTHONUNBUFFERED="1")
+            env.update(PYTHONUTF8="1", PYTHONIOENCODING="utf-8", PYTHONUNBUFFERED="1")
             if python:
                 env["PATH"] = str(Path(python).resolve().parent) + os.pathsep + env.get("PATH", "")
-            process = subprocess.Popen(command, cwd=cwd, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                       stderr=subprocess.STDOUT, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+            process = subprocess.Popen(
+                command, cwd=cwd, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            )
             self.session, self.process = session, process
             self.cwd, self.busy, self.offset = str(cwd), True, 0
             self.output = "Windows PowerShell\n命令会话已开启。输入命令后按 Enter 执行。\n"
@@ -132,7 +144,7 @@ while ($null -ne ($__comfyLine = [Console]::ReadLine())) {
             if session != self.session or not self.process or self.process.poll() is not None or self.closing:
                 raise ValueError("终端会话已关闭，请重新开启。")
             if self.busy:
-                raise ValueError("请等待当前命令执行完成，或关闭终端结束该命令。")
+                raise ValueError("请等待当前命令执行完成，或中断当前命令 / 关闭终端。")
             self.busy = True
             self._append(f"PS {self.cwd}> {command}\n")
             try:
@@ -143,6 +155,40 @@ while ($null -ne ($__comfyLine = [Console]::ReadLine())) {
                 self.busy = False
                 raise ValueError("终端输入连接已关闭，请重新开启。") from None
             return {"accepted": True, "session": self.session}
+
+    def interrupt(self, session):
+        """Terminate running child processes of the current command while keeping the PowerShell session alive."""
+        with self.lock:
+            if session != self.session or not self.process or self.process.poll() is not None or self.closing:
+                raise ValueError("终端会话已关闭。")
+            if not self.busy:
+                return {"interrupted": 0, "session": self.session}
+            pid = self.process.pid
+        terminated = 0
+        try:
+            parent = psutil.Process(pid)
+            descendants = parent.children(recursive=True)
+            for child in reversed(descendants):
+                try:
+                    child.terminate()
+                    terminated += 1
+                except psutil.NoSuchProcess:
+                    pass
+            if descendants:
+                _, alive = psutil.wait_procs(descendants, timeout=2)
+                for child in alive:
+                    try:
+                        child.kill()
+                    except psutil.NoSuchProcess:
+                        pass
+        except psutil.NoSuchProcess:
+            pass
+        if terminated == 0:
+            raise ValueError("当前是 PowerShell 内置命令，无法单独中断子进程；请点击「关闭终端」结束当前会话。")
+        with self.lock:
+            if session == self.session:
+                self._append(f"\n[已中断 {terminated} 个子进程]\n")
+        return {"interrupted": terminated, "session": self.session}
 
     def stop(self, session):
         with self.lock:

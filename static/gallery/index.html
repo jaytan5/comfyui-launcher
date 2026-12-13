@@ -1,16 +1,81 @@
 <!doctype html>
 <html lang="zh-CN">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#0b1013"><title>Comfy · output 图片</title><link rel="stylesheet" href="/gallery.css"><script src="/gallery.js" defer></script></head>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#0b1013">
+  <title>Comfy · output 图片</title>
+  <link rel="stylesheet" href="/gallery.css">
+  <script src="/gallery.js" defer></script>
+</head>
 <body>
-  <header class="site-header"><a class="brand" href="/"><span class="brand-icon">c</span><strong>COMFY <em>/</em><small>OUTPUT</small></strong></a><span class="local-badge"><span></span>Wi-Fi 文件夹预览</span></header>
+  <header class="site-header">
+    <a class="brand" href="/">
+      <span class="brand-icon">c</span>
+      <strong>COMFY <em>/</em><small>OUTPUT</small></strong>
+    </a>
+    <span class="local-badge"><span></span>Wi-Fi 文件夹预览</span>
+  </header>
+
   <main>
     <section id="gallery-view">
-      <div class="heading gallery-heading"><div><span class="eyebrow">YOUR LOCAL FOLDER</span><h1>output 图片<span>。</span></h1><p id="gallery-summary">正在读取本地文件夹…</p></div><button id="refresh" class="button">↻ 刷新</button></div>
-      <div class="filter-bar"><label class="search-box"><span aria-hidden="true">⌕</span><input type="search" id="search" placeholder="搜索文件名或文件夹" aria-label="搜索图片"></label><select id="folder" aria-label="筛选文件夹"><option value="">全部文件夹</option></select><span class="live-label"><span></span>每 3 秒检查更新</span></div>
+      <div class="heading gallery-heading">
+        <div>
+          <span class="eyebrow">YOUR LOCAL FOLDER</span>
+          <h1>output 图片<span>。</span></h1>
+          <p id="gallery-summary">正在读取本地文件夹…</p>
+        </div>
+        <button id="refresh" class="button">↻ 刷新</button>
+      </div>
+
+      <div class="filter-bar">
+        <label class="search-box">
+          <span aria-hidden="true">⌕</span>
+          <input type="search" id="search" placeholder="搜索文件名或文件夹" aria-label="搜索图片">
+        </label>
+        <select id="folder" aria-label="筛选文件夹">
+          <option value="">全部文件夹</option>
+        </select>
+        <span class="live-label"><span></span>每 3 秒检查更新</span>
+      </div>
+
       <button id="new-images" class="button update-notice" hidden>文件夹有变化，点击更新列表 ↑</button>
-      <p class="error-text gallery-error" id="gallery-error" role="alert" hidden></p><div id="image-grid" class="image-grid"></div><div id="no-images" class="empty-state" hidden><span class="empty-icon">▧</span><h2>这里还没有匹配的图片</h2><p>换个关键词，或等待图片保存到 output。</p></div><div class="load-row"><button class="button" id="load-more" hidden>加载更多图片</button><span id="load-status" class="hint"></span></div>
+      <p class="error-text gallery-error" id="gallery-error" role="alert" hidden></p>
+      <div id="image-grid" class="image-grid"></div>
+      <div id="no-images" class="empty-state" hidden>
+        <span class="empty-icon">▧</span>
+        <h2>这里还没有匹配的图片</h2>
+        <p>换个关键词，或等待图片保存到 output。</p>
+      </div>
+      <div class="load-row">
+        <button class="button" id="load-more" hidden>加载更多图片</button>
+        <span id="load-status" class="hint"></span>
+      </div>
     </section>
   </main>
-  <footer><span>COMFY / LOCAL FOLDER</span><span>原文件直读 · 无需访问码</span></footer>
-  <dialog id="viewer"><header class="viewer-header"><div><h2 id="viewer-name"></h2><p id="viewer-detail"></p></div><button id="viewer-close" aria-label="关闭大图">×</button></header><div class="viewer-stage" id="viewer-stage"><img id="viewer-image" alt="图片大图预览"></div><div class="viewer-footer"><button class="button" id="previous" aria-label="上一张图片">← 上一张</button><span id="viewer-index"></span><a class="button primary" id="download-original" download>保存原图 ↗</a><button class="button" id="next" aria-label="下一张图片">下一张 →</button></div></dialog>
-</body></html>
+
+  <footer>
+    <span>COMFY / LOCAL FOLDER</span>
+    <span>原文件直读 · 无需访问码</span>
+  </footer>
+
+  <dialog id="viewer">
+    <header class="viewer-header">
+      <div>
+        <h2 id="viewer-name"></h2>
+        <p id="viewer-detail"></p>
+      </div>
+      <button id="viewer-close" aria-label="关闭大图">×</button>
+    </header>
+    <div class="viewer-stage" id="viewer-stage">
+      <img id="viewer-image" alt="图片大图预览">
+    </div>
+    <div class="viewer-footer">
+      <button class="button" id="previous" aria-label="上一张图片">← 上一张</button>
+      <span id="viewer-index"></span>
+      <a class="button primary" id="download-original" download>保存原图 ↗</a>
+      <button class="button" id="next" aria-label="下一张图片">下一张 →</button>
+    </div>
+  </dialog>
+</body>
+</html>

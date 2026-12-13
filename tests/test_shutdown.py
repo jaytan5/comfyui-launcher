@@ -16,7 +16,7 @@ import urllib.request
 import psutil
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from desktop_host import CloseController, enable_image_context_menus, launcher_address, reload_desktop
+from desktop_host import CloseController, LauncherClient, enable_image_context_menus, launcher_address, reload_desktop
 from output_gallery import Gallery
 from terminal_session import TerminalSession
 
@@ -97,6 +97,21 @@ class NativeCloseTests(unittest.TestCase):
         shutdown.side_effect = None
         self.assertTrue(controller.on_closing())
 
+    def test_close_controller_notifies_status_and_client_handles_non_json_http_error(self):
+        statuses = []
+        controller = CloseController(Mock(return_value=True), Mock(side_effect=ValueError("fail")), Mock(), statuses.append)
+        with self.assertLogs(level="ERROR"):
+            self.assertFalse(controller.on_closing())
+        self.assertEqual(statuses, [True, False])
+
+        client = LauncherClient("http://127.0.0.1:8190")
+        client.bootstrap = Mock(return_value={"token": "t", "instance": "i"})
+        http_err = urllib.error.HTTPError("http://127.0.0.1:8190/api/shutdown", 502, "Bad Gateway", {}, io.BytesIO(b"<html>502</html>"))
+        client.opener = Mock()
+        client.opener.open.side_effect = http_err
+        with self.assertRaisesRegex(ValueError, "HTTP 502"):
+            client.shutdown()
+
     def test_address_must_be_the_local_launcher(self):
         self.assertEqual(launcher_address("http://127.0.0.1:8190/#terminal"), ("http://127.0.0.1:8190", "terminal"))
         for url in ("https://example.org/", "file:///C:/Windows", "http://192.168.1.10:8190/",
@@ -153,12 +168,46 @@ class ShutdownTests(unittest.TestCase):
         launcher.TERMINAL.stop.assert_not_called()
         self.assertEqual(launcher.EXIT_STATE["phase"], "running")
 
+    def test_stopping_comfy_and_readonly_jobs_do_not_block_exit(self):
+        launcher.JOBS["scan"] = {"title": "扫描模型目录", "status": "running"}
+        launcher.JOBS["stop"] = {"title": "停止 ComfyUI", "status": "running"}
+
+        def finish_stop():
+            launcher.time.sleep(0.05)
+            launcher.JOBS["stop"]["status"] = "success"
+
+        t = threading.Thread(target=finish_stop)
+        t.start()
+        try:
+            with patch.object(launcher, "owned_process", return_value=None), patch.object(launcher, "configured_comfy_process", return_value=None), patch.object(launcher, "get_local", side_effect=OSError("offline")):
+                result = launcher.shutdown_launcher({"confirmed": True})
+            self.assertEqual(result["phase"], "closed")
+        finally:
+            t.join(timeout=2)
+
     def test_package_or_file_mutations_must_finish_before_exit(self):
         launcher.JOBS["repair"] = {"title": "修复运行环境", "status": "running"}
         with self.assertRaisesRegex(ValueError, "完成后再关闭"):
             launcher.shutdown_launcher({"confirmed": True})
         launcher.TERMINAL.stop.assert_not_called()
         self.assertEqual(launcher.EXIT_STATE["phase"], "running")
+
+    def test_stopping_comfy_and_readonly_jobs_do_not_block_exit(self):
+        launcher.JOBS["scan"] = {"title": "扫描模型目录", "status": "running"}
+        launcher.JOBS["stop"] = {"title": "停止 ComfyUI", "status": "running"}
+
+        def finish_stop():
+            launcher.time.sleep(0.05)
+            launcher.JOBS["stop"]["status"] = "success"
+
+        t = threading.Thread(target=finish_stop)
+        t.start()
+        try:
+            with patch.object(launcher, "owned_process", return_value=None), patch.object(launcher, "configured_comfy_process", return_value=None), patch.object(launcher, "get_local", side_effect=OSError("offline")):
+                result = launcher.shutdown_launcher({"confirmed": True})
+            self.assertEqual(result["phase"], "closed")
+        finally:
+            t.join(timeout=2)
 
     def test_confirmed_exit_can_cancel_startup_and_is_idempotent(self):
         launcher.JOBS["start"] = {"title": "启动 ComfyUI", "status": "running"}

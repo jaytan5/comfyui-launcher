@@ -80,6 +80,24 @@ class PowerShellTests(unittest.TestCase):
         self.terminal.execute("Write-Output 'recovered'", self.terminal.session)
         self.assertIn("recovered", self.wait_ready()["text"])
 
+    def test_interrupt_stops_child_command_and_preserves_session_state(self):
+        self.terminal.execute("$keepVar = 'alive-after-interrupt'", self.terminal.session)
+        self.wait_ready()
+        self.terminal.execute(f'& "{sys.executable}" -c "import time; time.sleep(30)"', self.terminal.session)
+        deadline = time.monotonic() + 5
+        interrupted = None
+        while time.monotonic() < deadline:
+            try:
+                interrupted = self.terminal.interrupt(self.terminal.session)
+                break
+            except ValueError:
+                time.sleep(0.1)
+        self.assertIsNotNone(interrupted)
+        self.assertGreaterEqual(interrupted["interrupted"], 1)
+        self.wait_ready()
+        self.terminal.execute("Write-Output $keepVar", self.terminal.session)
+        self.assertIn("alive-after-interrupt", self.wait_ready()["text"])
+
 
 if __name__ == "__main__":
     unittest.main()

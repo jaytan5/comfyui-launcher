@@ -147,7 +147,7 @@ class GalleryTests(unittest.TestCase):
     def test_native_watcher_updates_nested_creation_modification_and_deletion(self):
         self.assertTrue(self.gallery.start_watching())
         self.gallery.scan()
-        with patch('output_gallery.os.walk', side_effect=AssertionError('idle scan should reuse metadata')):
+        with patch('output_gallery.os.scandir', side_effect=AssertionError('idle scan should reuse metadata')):
             self.gallery.scan()
         new_file = self.root / 'nested' / 'phone.png'
         def change_and_wait(action):
@@ -203,6 +203,31 @@ class GalleryTests(unittest.TestCase):
         self.assertTrue(handler.valid_host())
         handler.client_address = ('10.8.1.20', 1234)
         self.assertFalse(handler.valid_host())
+
+    def test_webp_and_static_assets_use_explicit_mime_and_utf8(self):
+        Image.new('RGB', (40, 40), '#bffd65').save(self.root / 'sample.webp', format='WEBP')
+        self.gallery.scan(force=True)
+        with self.request('/api/images?q=sample.webp') as response:
+            item = json.load(response)['items'][0]
+        with self.request('/file/' + item['id']) as response:
+            self.assertEqual(response.headers['Content-Type'], 'image/webp')
+        with self.request('/gallery.js') as response:
+            self.assertEqual(response.headers['Content-Type'], 'text/javascript; charset=utf-8')
+        with self.request('/') as response:
+            self.assertEqual(response.headers['Content-Type'], 'text/html; charset=utf-8')
+
+    def test_custom_launcher_port_and_hot_root_switch(self):
+        self.gallery.launcher_port = 8199
+        with self.request('/', remote=False) as response:
+            self.assertIn('frame-ancestors http://127.0.0.1:8199 http://localhost:8199', response.headers['Content-Security-Policy'])
+        alt_root = self.folder / 'alt_output'
+        alt_root.mkdir()
+        Image.new('RGB', (32, 32), '#336699').save(alt_root / 'switched.png')
+        self.gallery.set_root(alt_root)
+        with self.request('/api/images') as response:
+            listing = json.load(response)
+        self.assertEqual(listing['total'], 1)
+        self.assertEqual(listing['items'][0]['name'], 'switched.png')
 
 
 if __name__ == '__main__':

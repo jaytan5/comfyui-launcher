@@ -5,6 +5,7 @@ import ctypes
 import io
 import json
 import logging
+from logging.handlers import RotatingFileHandler
 import mimetypes
 import os
 from pathlib import Path
@@ -19,7 +20,6 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import uuid
-import webbrowser
 from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -37,14 +37,25 @@ STATIC = BASE / "static"
 DATA.mkdir(exist_ok=True)
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 EXTENSIONS = {".safetensors", ".gguf", ".ckpt", ".pt", ".pt2", ".pth", ".bin", ".onnx", ".sft", ".pkl"}
-PROTECTED = {"torch", "torchvision", "torchaudio", "triton", "triton-windows", "xformers", "numpy", "comfy-kitchen", "comfy-aimdo"}
-DEFAULT = {"comfy_root": str(BASE.parent.parent / "ComfyUI_QwenImage21"),
-           "python": str(BASE.parent.parent / "QwenImage21_python" / "python.exe"),
-           "comfy_port": 8189, "profile": "standard", "lowvram": True, "open_editor": True}
+PROTECTED = {
+    "torch", "torchvision", "torchaudio", "triton", "triton-windows",
+    "xformers", "numpy", "comfy-kitchen", "comfy-aimdo",
+}
+BLOCKING_EXIT_JOBS = {"导入模型", "更新节点", "回退节点版本", "修复运行环境"}
+QUIET_ACCESS_PATHS = {"/api/status", "/api/logs", "/api/exit-state", "/api/terminal/read"}
+DEFAULT = {
+    "comfy_root": str(BASE.parent.parent / "ComfyUI_QwenImage21"),
+    "python": str(BASE.parent.parent / "QwenImage21_python" / "python.exe"),
+    "comfy_port": 8189,
+    "profile": "standard",
+    "lowvram": True,
+    "open_editor": True,
+}
 TOKEN = secrets.token_urlsafe(32)
 CONFIG_LOCK = threading.RLock()
 STATE_LOCK = threading.RLock()
-EXECUTOR = ThreadPoolExecutor(max_workers=1)
+LOG_LOCK = threading.Lock()
+EXECUTOR = ThreadPoolExecutor(max_workers=3)
 JOBS = {}
 NODE_CACHE = {}
 MODELS = {"items": [], "categories": [], "bytes": 0, "scanned_at": None, "errors": []}
@@ -54,6 +65,7 @@ DIAGNOSIS = None
 OWNED = None
 REPAIR_PLANS = {}
 PORT = 8190
+GALLERY_PORT = 8191
 URL = ""
 TERMINAL = TerminalSession()
 OUTPUT_GALLERY = None
@@ -72,7 +84,8 @@ def load_json(path, default):
 
 
 def write_json(path, value):
-    temp = path.with_suffix(path.suffix + ".tmp")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temp = path.with_name(f"{path.name}.{uuid.uuid4().hex}.tmp")
     temp.write_text(json.dumps(value, ensure_ascii=False, indent=2), encoding="utf-8")
     temp.replace(path)
 
@@ -98,10 +111,26 @@ def comfy_url():
     return f'http://127.0.0.1:{config()["comfy_port"]}'
 
 
+def gallery_url():
+    return f"http://127.0.0.1:{GALLERY_PORT}"
+
+
 def run(args, cwd=None, timeout=60, check=True, env=None):
-    result = subprocess.run([str(a) for a in args], cwd=cwd, capture_output=True, text=True,
-                            encoding="utf-8", errors="replace", timeout=timeout,
-                            creationflags=NO_WINDOW, env=env)
+    run_env = os.environ.copy() if env is None else dict(env)
+    # Force UTF-8 for child Python/CLI tools on Windows codepages (e.g. CP936).
+    run_env.setdefault("PYTHONUTF8", "1")
+    run_env.setdefault("PYTHONIOENCODING", "utf-8")
+    result = subprocess.run(
+        [str(a) for a in args],
+        cwd=cwd,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        timeout=timeout,
+        creationflags=NO_WINDOW,
+        env=run_env,
+    )
     if check and result.returncode:
         raise ValueError((result.stderr or result.stdout or f"命令失败：{args[0]}")[-6000:].strip())
     return result
@@ -120,7 +149,8 @@ def contained(root, relative, must_exist=True):
 
 def owned_process():
     global OWNED
-    record = OWNED or load_json(DATA / "managed.json", None)
+    with STATE_LOCK:
+        record = OWNED or load_json(DATA / "managed.json", None)
     if not record:
         return None
     try:
@@ -129,7 +159,8 @@ def owned_process():
             return None
         if process.status() == psutil.STATUS_ZOMBIE:
             return None
-        OWNED = record
+        with STATE_LOCK:
+            OWNED = record
         return process
     except (psutil.Error, KeyError):
         return None
@@ -146,9 +177,11 @@ def configured_comfy_process():
         expected_entry = BASE.parent / "run_h3_cuda130.py"
 
     try:
-        listeners = [connection for connection in psutil.net_connections(kind="inet")
-                     if connection.status == psutil.CONN_LISTEN and connection.pid
-                     and connection.laddr and connection.laddr.port == int(cfg["comfy_port"])]
+        listeners = [
+            connection for connection in psutil.net_connections(kind="inet")
+            if connection.status == psutil.CONN_LISTEN and connection.pid
+            and connection.laddr and connection.laddr.port == int(cfg["comfy_port"])
+        ]
     except (psutil.Error, OSError, ValueError):
         return None
 
@@ -214,36 +247,70 @@ def log_job(job, message):
     with STATE_LOCK:
         job["log"].append(str(message))
         job["log"] = job["log"][-120:]
-    with (DATA / "operations.log").open("a", encoding="utf-8") as stream:
-        stream.write(f'{time.strftime("%Y-%m-%d %H:%M:%S")} [{job["title"]}] {message}\n')
+    op_log = DATA / "operations.log"
+    with LOG_LOCK:
+        try:
+            if op_log.exists() and op_log.stat().st_size > 1024 * 1024:
+                backup = DATA / "operations.log.1"
+                op_log.replace(backup)
+        except OSError:
+            pass
+        with op_log.open("a", encoding="utf-8") as stream:
+            stream.write(f'{time.strftime("%Y-%m-%d %H:%M:%S")} [{job["title"]}] {message}\n')
 
 
-def submit(title, function):
+def submit(title, function, group="mutation"):
     with STATE_LOCK:
         if EXIT_STATE["phase"] != "running":
             raise ValueError("启动器正在关闭，请稍候。")
-        active = next((j for j in JOBS.values() if j["status"] in ("queued", "running")), None)
-        if active:
-            raise ValueError(f'正在执行「{active["title"]}」，请等待完成。')
-        job = {"id": uuid.uuid4().hex, "title": title, "status": "queued", "log": [], "result": None,
-               "created": time.time(), "finished": None}
+        # Allow independent readonly tasks while preventing conflicting writes or duplicate runs.
+        for active in JOBS.values():
+            if active["status"] not in ("queued", "running"):
+                continue
+            active_group = active.get("group", "mutation")
+            if active["title"] == title:
+                raise ValueError(f'正在执行「{active["title"]}」，请等待完成。')
+            if group == "mutation" and active_group == "mutation":
+                raise ValueError(f'正在执行「{active["title"]}」，请等待完成。')
+            if group == "service" and active_group == "service":
+                raise ValueError(f'正在执行「{active["title"]}」，请等待完成。')
+            if group == "mutation" and active_group == "service" and title != "导入模型":
+                raise ValueError(f'正在执行「{active["title"]}」，请等待完成。')
+            if group == "service" and active_group == "mutation" and active["title"] != "导入模型":
+                raise ValueError(f'正在执行「{active["title"]}」，请等待完成。')
+        job = {
+            "id": uuid.uuid4().hex,
+            "title": title,
+            "group": group,
+            "status": "queued",
+            "log": [],
+            "result": None,
+            "created": time.time(),
+            "finished": None,
+        }
         JOBS[job["id"]] = job
         for key in list(JOBS)[:-30]:
             del JOBS[key]
 
     def worker():
-        job["status"] = "running"
+        with STATE_LOCK:
+            job["status"] = "running"
         try:
-            job["result"] = function(job)
-            job["status"] = "success"
+            result = function(job)
+            with STATE_LOCK:
+                job["result"] = result
+                job["finished"] = time.time()
+                job["status"] = "success"
             log_job(job, "完成")
         except Exception as exc:
-            job["status"] = "error"
-            job["error"] = str(exc)
+            with STATE_LOCK:
+                job["error"] = str(exc)
+                job["finished"] = time.time()
+                job["status"] = "error"
             log_job(job, str(exc))
-            logging.exception("Operation failed: %s", title)
-        finally:
-            job["finished"] = time.time()
+            if EXIT_STATE["phase"] == "running":
+                logging.exception("Operation failed: %s", title)
+
     EXECUTOR.submit(worker)
     return {"job_id": job["id"]}
 
@@ -271,18 +338,23 @@ def start_service(job):
             raise ValueError("H3 模式仅用于当前已有的 H3 运行环境。")
     else:
         entry = root / "main.py"
-    command = [str(python), "-u", str(entry), "--listen", "127.0.0.1", "--port", str(cfg["comfy_port"]), "--disable-auto-launch"]
+    command = [
+        str(python), "-u", str(entry), "--listen", "127.0.0.1",
+        "--port", str(cfg["comfy_port"]), "--disable-auto-launch",
+    ]
     if cfg["lowvram"]:
         command.append("--lowvram")
     log_job(job, "启动：" + subprocess.list2cmdline(command))
     env = os.environ.copy()
+    env["PYTHONUTF8"] = "1"
     env["PYTHONIOENCODING"] = "utf-8"
     with STATE_LOCK:
         if EXIT_STATE["phase"] != "running":
             raise ValueError("启动器正在关闭，已取消启动。")
         with (DATA / "comfyui.log").open("w", encoding="utf-8") as stream:
-            process = subprocess.Popen(command, cwd=root, env=env, stdout=stream, stderr=subprocess.STDOUT,
-                                       creationflags=NO_WINDOW)
+            process = subprocess.Popen(
+                command, cwd=root, env=env, stdout=stream, stderr=subprocess.STDOUT, creationflags=NO_WINDOW
+            )
         info = psutil.Process(process.pid)
         OWNED = {"pid": process.pid, "created": info.create_time(), "command": info.cmdline()}
         write_json(DATA / "managed.json", OWNED)
@@ -300,7 +372,7 @@ def start_service(job):
         except (OSError, ValueError, urllib.error.URLError):
             pass
         time.sleep(1)
-    raise ValueError("启动超过 4 分钟，进程仍保留。请查看运行日志，必要时点击停止服务。")
+    raise ValueError("启动超过 4 分钟，进程仍保留。请查看运行日志，必要时点击强制停止服务。")
 
 
 def stop_service(job):
@@ -316,13 +388,16 @@ def stop_service(job):
         queue = get_local("/queue")
     except (OSError, ValueError, urllib.error.URLError):
         pass
-    if queue is None and SERVICE["online"]:
+    with STATE_LOCK:
+        online = SERVICE.get("online", False)
+    if queue is None and online:
         raise ValueError("暂时无法确认生成队列，请稍后重试停止服务。")
     if queue and (queue.get("queue_running") or queue.get("queue_pending")):
         raise ValueError("有生成任务正在执行或排队，请在节点界面完成或取消任务后再停止。")
     terminate_comfy(process)
-    OWNED = None
-    write_json(DATA / "managed.json", None)
+    with STATE_LOCK:
+        OWNED = None
+        write_json(DATA / "managed.json", None)
     log_job(job, "已停止 ComfyUI 进程。" if launcher_owned else "已停止从当前 ComfyUI 安装识别的本地进程。")
     return {"stopped": True}
 
@@ -361,12 +436,26 @@ def shutdown_launcher(body):
         if EXIT_STATE["phase"] == "closed":
             return dict(EXIT_STATE)
         with STATE_LOCK:
-            active = next((j for j in JOBS.values() if j["status"] in ("queued", "running")
-                           and j["title"] != "启动 ComfyUI"), None)
-            if active:
-                raise ValueError(f'正在执行「{active["title"]}」，请完成后再关闭启动器。')
+            blocking = next(
+                (j for j in JOBS.values() if j["status"] in ("queued", "running") and j["title"] in BLOCKING_EXIT_JOBS),
+                None,
+            )
+            if blocking:
+                raise ValueError(f'正在执行「{blocking["title"]}」，请完成后再关闭启动器。')
+            stopping = next(
+                (j for j in JOBS.values() if j["status"] in ("queued", "running") and j["title"] == "停止 ComfyUI"),
+                None,
+            )
             EXIT_STATE["phase"] = "closing"
         try:
+            # If the user just clicked Stop right before closing the window, let that stop finish briefly.
+            if stopping is not None:
+                deadline = time.monotonic() + 12
+                while time.monotonic() < deadline:
+                    with STATE_LOCK:
+                        if stopping["status"] not in ("queued", "running"):
+                            break
+                    time.sleep(.15)
             process = owned_process() or configured_comfy_process()
             if process is None:
                 try:
@@ -378,18 +467,25 @@ def shutdown_launcher(body):
             if process is not None:
                 # The exit confirmation explicitly covers interrupting generation.
                 terminate_comfy(process)
-            OWNED = None
-            write_json(DATA / "managed.json", None)
-            TERMINAL.stop(TERMINAL.session)
+            with STATE_LOCK:
+                OWNED = None
+                write_json(DATA / "managed.json", None)
+            try:
+                TERMINAL.stop(TERMINAL.session)
+            except ValueError:
+                pass
             if OUTPUT_GALLERY is not None:
                 OUTPUT_GALLERY.close()
             with STATE_LOCK:
-                SERVICE = {"online": False, "state": "offline", "managed": False, "pid": None,
-                           "queue_running": 0, "queue_pending": 0}
+                SERVICE = {
+                    "online": False, "state": "offline", "managed": False, "pid": None,
+                    "queue_running": 0, "queue_pending": 0,
+                }
                 EXIT_STATE["phase"] = "closed"
-            write_json(DATA / "exit-state.json", EXIT_STATE)
+                snapshot = dict(EXIT_STATE)
+            write_json(DATA / "exit-state.json", snapshot)
             STOP_EVENT.set()
-            return dict(EXIT_STATE)
+            return snapshot
         except Exception:
             with STATE_LOCK:
                 EXIT_STATE["phase"] = "running"
@@ -402,6 +498,7 @@ def scan_models(job=None):
     items, errors, categories = [], [], []
     if not root.is_dir():
         raise ValueError("模型目录不存在。")
+    resolved_root = root.resolve()
     for category in sorted(root.iterdir()):
         if not category.is_dir() or category.name.startswith("."):
             continue
@@ -413,15 +510,26 @@ def scan_models(job=None):
                 if file.suffix.lower() not in EXTENSIONS:
                     continue
                 try:
-                    if not file.resolve().is_relative_to(root.resolve()):
+                    if not file.resolve().is_relative_to(resolved_root):
                         continue
                     stat = file.stat()
-                    items.append({"path": file.relative_to(root).as_posix(), "name": name, "category": category.name,
-                                  "bytes": stat.st_size, "modified": stat.st_mtime, "format": file.suffix[1:].upper()})
+                    items.append({
+                        "path": file.relative_to(root).as_posix(),
+                        "name": name,
+                        "category": category.name,
+                        "bytes": stat.st_size,
+                        "modified": stat.st_mtime,
+                        "format": file.suffix[1:].upper(),
+                    })
                 except OSError as exc:
                     errors.append(f"{name}: {exc}")
-    result = {"items": sorted(items, key=lambda x: (x["category"], x["name"].lower())), "categories": categories,
-              "bytes": sum(item["bytes"] for item in items), "scanned_at": time.time(), "errors": errors}
+    result = {
+        "items": sorted(items, key=lambda x: (x["category"], x["name"].lower())),
+        "categories": categories,
+        "bytes": sum(item["bytes"] for item in items),
+        "scanned_at": time.time(),
+        "errors": errors,
+    }
     with STATE_LOCK:
         MODELS = result
     if job:
@@ -435,7 +543,9 @@ def import_model(job, body):
         raise ValueError("请选择有效的模型文件，路径需要包含盘符。")
     root = comfy_root() / "models"
     category = str(body.get("category", ""))
-    if category not in MODELS["categories"]:
+    with STATE_LOCK:
+        known_categories = list(MODELS["categories"])
+    if category not in known_categories:
         raise ValueError("请选择已有的模型分类。")
     destination_dir = contained(root, category)
     target = destination_dir / source.name
@@ -469,23 +579,53 @@ def rename_model(body):
     root = comfy_root() / "models"
     source = contained(root, body.get("path"))
     name = str(body.get("name", "")).strip()
-    if not name or name in (".", "..") or any(c in name for c in '<>:"/\\|?*') or name.endswith((".", " ")) or any(ord(c) < 32 for c in name):
+    if (
+        not name or name in (".", "..")
+        or any(c in name for c in '<>:"/\\|?*')
+        or name.endswith((".", " "))
+        or any(ord(c) < 32 for c in name)
+    ):
         raise ValueError("文件名包含 Windows 不支持的字符。")
-    if name.split(".")[0].upper() in {"CON", "PRN", "AUX", "NUL", *[f"COM{i}" for i in range(1, 10)], *[f"LPT{i}" for i in range(1, 10)]}:
+    reserved = {"CON", "PRN", "AUX", "NUL", *[f"COM{i}" for i in range(1, 10)], *[f"LPT{i}" for i in range(1, 10)]}
+    if name.split(".")[0].upper() in reserved:
         raise ValueError("这是 Windows 保留的文件名。")
     target = source.with_name(name)
     if source.suffix.lower() not in EXTENSIONS or target.suffix.lower() != source.suffix.lower():
         raise ValueError("重命名时请保留模型扩展名。")
-    if target.exists():
+    case_only_rename = os.name == "nt" and source.name.lower() == name.lower() and source.name != name
+    if target.exists() and not case_only_rename:
         raise ValueError("同名文件已存在。")
-    source.rename(target)
+    if case_only_rename:
+        intermediate = source.with_name(f"{source.name}.{uuid.uuid4().hex}.case-tmp")
+        source.rename(intermediate)
+        intermediate.rename(target)
+    else:
+        source.rename(target)
     scan_models()
     return {"path": target.relative_to(root).as_posix()}
 
 
+def _find_git():
+    candidates = [
+        os.environ.get("COMFY_LAUNCHER_GIT"),
+        shutil.which("git"),
+        str(Path(os.environ.get("ProgramFiles", r"C:\Program Files")) / "Git" / "cmd" / "git.exe"),
+        str(Path(os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)")) / "Git" / "cmd" / "git.exe"),
+        str(Path(os.environ.get("LOCALAPPDATA", "")) / "Programs" / "Git" / "cmd" / "git.exe"),
+    ]
+    for candidate in candidates:
+        if candidate and Path(candidate).is_file():
+            return str(candidate)
+    raise ValueError("未找到 Git，请安装 Git 或将其加入系统 PATH。")
+
+
 def git(repo, *args, timeout=50, check=True):
-    executable = shutil.which("git") or r"C:\Users\ASUS\.cache\codex-runtimes\codex-primary-runtime\dependencies\native\git\cmd\git.exe"
-    return run([executable, "-c", f"safe.directory={repo}", "-c", "core.quotepath=false", "-C", repo, *args], timeout=timeout, check=check)
+    executable = _find_git()
+    return run(
+        [executable, "-c", f"safe.directory={repo}", "-c", "core.quotepath=false", "-C", repo, *args],
+        timeout=timeout,
+        check=check,
+    )
 
 
 def node_path(name):
@@ -496,27 +636,39 @@ def node_path(name):
     return path
 
 
+def _inspect_node(path):
+    item = {"name": path.name, "git": (path / ".git").exists(), "requirements": (path / "requirements.txt").is_file()}
+    if item["git"]:
+        try:
+            item.update({
+                "commit": git(path, "rev-parse", "--short", "HEAD").stdout.strip(),
+                "dirty": bool(git(path, "status", "--porcelain").stdout.strip()),
+            })
+            with STATE_LOCK:
+                cached = dict(NODE_CACHE.get(path.name, {}))
+            item.update(cached)
+            saved = load_json(DATA / "node-backups" / (path.name + ".json"), None)
+            if saved:
+                item["rollback"] = saved
+        except (OSError, ValueError, subprocess.SubprocessError) as exc:
+            item["error"] = str(exc)
+    return item
+
+
 def list_nodes():
-    result = []
     base = comfy_root() / "custom_nodes"
     if not base.is_dir():
-        return result
-    for path in sorted(base.iterdir()):
-        if not path.is_dir() or path.name.startswith((".", "__")) or not path.resolve().is_relative_to(base.resolve()):
-            continue
-        item = {"name": path.name, "git": (path / ".git").exists(), "requirements": (path / "requirements.txt").is_file()}
-        if item["git"]:
-            try:
-                item.update({"commit": git(path, "rev-parse", "--short", "HEAD").stdout.strip(),
-                             "dirty": bool(git(path, "status", "--porcelain").stdout.strip())})
-                item.update(NODE_CACHE.get(path.name, {}))
-                saved = load_json(DATA / "node-backups" / (path.name + ".json"), None)
-                if saved:
-                    item["rollback"] = saved
-            except (OSError, ValueError, subprocess.SubprocessError) as exc:
-                item["error"] = str(exc)
-        result.append(item)
-    return result
+        return []
+    resolved_base = base.resolve()
+    candidates = [
+        path for path in sorted(base.iterdir())
+        if path.is_dir() and not path.name.startswith((".", "__")) and path.resolve().is_relative_to(resolved_base)
+    ]
+    if not candidates:
+        return []
+    workers = min(6, len(candidates))
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        return list(pool.map(_inspect_node, candidates))
 
 
 def check_node(job, name):
@@ -525,10 +677,16 @@ def check_node(job, name):
     git(path, "fetch", "--prune", timeout=120)
     upstream = git(path, "rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{upstream}").stdout.strip()
     ahead, behind = map(int, git(path, "rev-list", "--left-right", "--count", "HEAD...@{upstream}").stdout.split())
-    data = {"ahead": ahead, "behind": behind, "upstream": upstream, "checked_at": time.time(),
-            "target": git(path, "rev-parse", "@{upstream}").stdout.strip(),
-            "changes": git(path, "log", "--oneline", "-8", "HEAD..@{upstream}").stdout.strip()}
-    NODE_CACHE[name] = data
+    data = {
+        "ahead": ahead,
+        "behind": behind,
+        "upstream": upstream,
+        "checked_at": time.time(),
+        "target": git(path, "rev-parse", "@{upstream}").stdout.strip(),
+        "changes": git(path, "log", "--oneline", "-8", "HEAD..@{upstream}").stdout.strip(),
+    }
+    with STATE_LOCK:
+        NODE_CACHE[name] = data
     log_job(job, f"远程领先 {behind} 个提交，本地领先 {ahead} 个提交。")
     return data
 
@@ -538,7 +696,8 @@ def update_node(job, name):
     path = node_path(name)
     if git(path, "status", "--porcelain").stdout.strip():
         raise ValueError("仓库存在本地修改或未跟踪文件，请先处理后再更新。")
-    checked = NODE_CACHE.get(name)
+    with STATE_LOCK:
+        checked = dict(NODE_CACHE.get(name) or {})
     if not checked or time.time() - checked["checked_at"] > 1800:
         raise ValueError("请先检查更新，并查看待更新提交。")
     if checked["ahead"] or not checked["behind"]:
@@ -551,7 +710,8 @@ def update_node(job, name):
     previous = {"before": before, "after": checked["target"], "time": time.time()}
     write_json(backup_dir / (name + ".json"), previous)
     log_job(job, git(path, "merge", "--ff-only", checked["target"], timeout=90).stdout.strip())
-    NODE_CACHE.pop(name, None)
+    with STATE_LOCK:
+        NODE_CACHE.pop(name, None)
     return previous
 
 
@@ -565,7 +725,8 @@ def rollback_node(job, name):
         raise ValueError("仓库存在本地修改，请先处理后再回退。")
     git(path, "reset", "--keep", saved["before"])
     (DATA / "node-backups" / (name + ".json")).unlink()
-    NODE_CACHE.pop(name, None)
+    with STATE_LOCK:
+        NODE_CACHE.pop(name, None)
     log_job(job, "已回到更新前提交 " + saved["before"][:8])
     return {"commit": saved["before"]}
 
@@ -578,9 +739,12 @@ root=pathlib.Path(sys.argv[1]); installed={}
 for d in m.distributions():
  if d.metadata['Name']: installed.setdefault(d.metadata['Name'].lower().replace('_','-'),d.version)
 checks=[]; repair=[]; protected=set(json.loads(sys.argv[2]))
-for line in (root/'requirements.txt').read_text(encoding='utf-8').splitlines():
- line=line.strip()
- if not line or line.startswith('#'): continue
+for raw in (root/'requirements.txt').read_text(encoding='utf-8').splitlines():
+ line=raw.strip()
+ if not line or line.startswith('#') or line.startswith('-'): continue
+ if not line.startswith(('http://','https://','git+')):
+  line=line.split(' #',1)[0].strip()
+ if not line: continue
  try:
   req=Requirement(line)
   if req.marker and not req.marker.evaluate(): continue
@@ -603,12 +767,19 @@ def diagnose(job):
     cfg = config()
     overlay = str(BASE.parent / "H3_Runtime_CUDA130" / "site-packages") if cfg["profile"] == "h3" else ""
     result = run([cfg["python"], "-c", PROBE, cfg["comfy_root"], json.dumps(sorted(PROTECTED)), overlay], timeout=100)
-    data = next((json.loads(line[len("LAUNCHER_JSON="):]) for line in result.stdout.splitlines() if line.startswith("LAUNCHER_JSON=")), None)
+    data = next(
+        (json.loads(line[len("LAUNCHER_JSON="):]) for line in result.stdout.splitlines() if line.startswith("LAUNCHER_JSON=")),
+        None,
+    )
     if not data:
         raise ValueError("依赖检测没有返回结果：" + result.stdout[-2000:])
     log_job(job, f'Python {data["python"]}，{len(data["checks"])} 项依赖已检查。')
     if overlay:
-        pip_command = [cfg["python"], "-c", "import sys,runpy;sys.path.insert(0,sys.argv[1]);sys.argv=['pip','check'];runpy.run_module('pip',run_name='__main__')", overlay]
+        pip_command = [
+            cfg["python"], "-c",
+            "import sys,runpy;sys.path.insert(0,sys.argv[1]);sys.argv=['pip','check'];runpy.run_module('pip',run_name='__main__')",
+            overlay,
+        ]
     else:
         pip_command = [cfg["python"], "-m", "pip", "check"]
     pip = run(pip_command, timeout=90, check=False)
@@ -619,7 +790,8 @@ def diagnose(job):
     data["checked_at"] = time.time()
     data["config"] = {k: cfg[k] for k in ("python", "comfy_root", "profile")}
     data["healthy"] = all(c["ok"] for c in data["checks"]) and data["gpu"].get("available", False) and data["pip_ok"]
-    DIAGNOSIS = data
+    with STATE_LOCK:
+        DIAGNOSIS = data
     write_json(DATA / "diagnosis.json", data)
     return data
 
@@ -637,8 +809,10 @@ def build_repair_plan(job):
     constraints = folder / "protected.txt"
     constraints.write_text("\n".join(f"{n}=={v}" for n, v in diagnosis["protected_versions"].items()), encoding="utf-8")
     report = folder / "report.json"
-    command = [config()["python"], "-m", "pip", "install", "--dry-run", "--report", report,
-               "--constraint", constraints, "--disable-pip-version-check", *diagnosis["repair"]]
+    command = [
+        config()["python"], "-m", "pip", "install", "--dry-run", "--report", report,
+        "--constraint", constraints, "--disable-pip-version-check", *diagnosis["repair"],
+    ]
     log_job(job, "解析待修复依赖，不改变当前环境…")
     result = run(command, timeout=300)
     log_job(job, result.stdout[-5000:])
@@ -649,17 +823,30 @@ def build_repair_plan(job):
         normalized = name.lower().replace("_", "-")
         if normalized in PROTECTED or normalized.startswith("nvidia-"):
             raise ValueError(f"方案涉及 GPU 或二进制基础组件 {name}，已停止自动修复。")
-        changes.append({"name": name, "version": version, "previous": diagnosis["fingerprint"].get(normalized), "url": item.get("download_info", {}).get("url", "")})
-    plan = {"id": plan_id, "changes": changes, "created": time.time(), "fingerprint": diagnosis["fingerprint"],
-            "config": diagnosis["config"], "folder": str(folder)}
-    REPAIR_PLANS[plan_id] = plan
+        changes.append({
+            "name": name,
+            "version": version,
+            "previous": diagnosis["fingerprint"].get(normalized),
+            "url": item.get("download_info", {}).get("url", ""),
+        })
+    plan = {
+        "id": plan_id,
+        "changes": changes,
+        "created": time.time(),
+        "fingerprint": diagnosis["fingerprint"],
+        "config": diagnosis["config"],
+        "folder": str(folder),
+    }
+    with STATE_LOCK:
+        REPAIR_PLANS[plan_id] = plan
     write_json(folder / "plan.json", plan)
     return {k: v for k, v in plan.items() if k not in ("fingerprint", "folder")}
 
 
 def apply_repair(job, plan_id):
     require_stopped()
-    plan = REPAIR_PLANS.get(plan_id)
+    with STATE_LOCK:
+        plan = dict(REPAIR_PLANS.get(plan_id) or {})
     if not plan or time.time() - plan["created"] > 1800 or not plan["changes"]:
         raise ValueError("修复方案已过期，请重新生成。")
     current = diagnose(job)
@@ -672,9 +859,13 @@ def apply_repair(job, plan_id):
     # set with no second dependency resolution that could change the reviewed plan.
     packages = [f'{c["name"]}=={c["version"]}' for c in plan["changes"]]
     log_job(job, "保存依赖清单，安装已确认的版本：" + ", ".join(packages))
-    result = run([config()["python"], "-m", "pip", "install", "--no-deps", "--disable-pip-version-check", *packages], timeout=600)
+    result = run(
+        [config()["python"], "-m", "pip", "install", "--no-deps", "--disable-pip-version-check", *packages],
+        timeout=600,
+    )
     log_job(job, result.stdout[-8000:])
-    REPAIR_PLANS.pop(plan_id, None)
+    with STATE_LOCK:
+        REPAIR_PLANS.pop(plan_id, None)
     return diagnose(job)
 
 
@@ -688,9 +879,13 @@ def reveal(body):
         path = contained(comfy_root() / "models", body.get("path"))
         arguments = ["/select,", str(path)]
     else:
-        folders = {"models": comfy_root() / "models", "output": comfy_root() / "output",
-                   "workflows": comfy_root() / "user" / "default" / "workflows", "logs": DATA,
-                   "nodes": comfy_root() / "custom_nodes"}
+        folders = {
+            "models": comfy_root() / "models",
+            "output": comfy_root() / "output",
+            "workflows": comfy_root() / "user" / "default" / "workflows",
+            "logs": DATA,
+            "nodes": comfy_root() / "custom_nodes",
+        }
         if kind not in folders or not folders[kind].is_dir():
             raise ValueError("目录不存在。")
         arguments = [str(folders[kind])]
@@ -704,9 +899,91 @@ def reveal(body):
 
 
 def pick_model():
-    script = "Add-Type -AssemblyName System.Windows.Forms; $d = New-Object System.Windows.Forms.OpenFileDialog; $d.Title = '选择要导入的模型'; $d.Filter = 'Model files|*.safetensors;*.gguf;*.ckpt;*.pt;*.pth;*.bin;*.onnx;*.sft|All files|*.*'; if ($d.ShowDialog() -eq 'OK') { [Console]::OutputEncoding = [System.Text.Encoding]::UTF8; Write-Output $d.FileName }"
+    script = (
+        "[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; "
+        "Add-Type -AssemblyName System.Windows.Forms; "
+        "$d = New-Object System.Windows.Forms.OpenFileDialog; "
+        "$d.Title = '选择要导入的模型'; "
+        "$d.Filter = 'Model files|*.safetensors;*.gguf;*.ckpt;*.pt;*.pt2;*.pth;*.bin;*.onnx;*.sft;*.pkl|All files|*.*'; "
+        "if ($d.ShowDialog() -eq 'OK') { Write-Output $d.FileName }"
+    )
     result = run(["powershell.exe", "-NoProfile", "-STA", "-WindowStyle", "Hidden", "-Command", script], timeout=180)
     return {"path": result.stdout.strip().lstrip("\ufeff")}
+
+
+def webview_cache_stats():
+    root = DATA / "webview"
+    if not root.is_dir():
+        return {"bytes": 0, "files": 0}
+    total_bytes, files = 0, 0
+    for directory, _, names in os.walk(root):
+        for name in names:
+            try:
+                total_bytes += (Path(directory) / name).stat().st_size
+                files += 1
+            except OSError:
+                pass
+    return {"bytes": total_bytes, "files": files}
+
+
+def clear_webview_cache():
+    """Remove regenerable WebView2 HTTP/GPU/code cache files; skip locked files cleanly."""
+    profile_dir = DATA / "webview" / "EBWebView" / "Default"
+    targets = [
+        profile_dir / "Cache",
+        profile_dir / "Code Cache",
+        profile_dir / "GPUCache",
+        profile_dir / "DawnCache",
+        profile_dir / "GrShaderCache",
+        DATA / "webview" / "EBWebView" / "GrShaderCache",
+        DATA / "webview" / "EBWebView" / "ShaderCache",
+    ]
+    freed, removed, skipped = 0, 0, 0
+    for target in targets:
+        if not target.is_dir():
+            continue
+        for directory, dirs, names in os.walk(target, topdown=False):
+            for name in names:
+                file = Path(directory) / name
+                try:
+                    file_size = file.stat().st_size
+                    file.unlink()
+                    freed += file_size
+                    removed += 1
+                except OSError:
+                    skipped += 1
+            for sub in dirs:
+                try:
+                    (Path(directory) / sub).rmdir()
+                except OSError:
+                    pass
+    stats = webview_cache_stats()
+    return {"freed_bytes": freed, "removed_files": removed, "skipped_files": skipped, "remaining_bytes": stats["bytes"]}
+
+
+def read_comfy_logs(since=None):
+    logfile = DATA / "comfyui.log"
+    if not logfile.exists():
+        return {"text": "", "size": 0, "offset": 0, "reset": False}
+    file_size = logfile.stat().st_size
+    reset = False
+    if since is None:
+        start = max(0, file_size - 48000)
+        reset = True
+    else:
+        if since < 0 or since > file_size:
+            start = max(0, file_size - 48000)
+            reset = True
+        elif file_size - since > 128000:
+            start = file_size - 128000
+            reset = True
+        else:
+            start = since
+    with logfile.open("rb") as stream:
+        stream.seek(start)
+        raw = stream.read(file_size - start)
+    text = raw.decode("utf-8", errors="replace").replace("\r\n", "\n")
+    return {"text": text, "size": file_size, "offset": start, "reset": reset}
 
 
 def update_config(body):
@@ -714,23 +991,33 @@ def update_config(body):
     require_idle()
     require_stopped()
     cfg = config()
+    previous_root = comfy_root()
     root, python = Path(str(body.get("comfy_root", cfg["comfy_root"]))), Path(str(body.get("python", cfg["python"])))
     if not root.is_absolute() or not (root / "main.py").is_file() or not python.is_absolute() or not python.is_file():
         raise ValueError("请提供有效的 ComfyUI 目录与 Python 可执行文件的绝对路径。")
     port = int(body.get("comfy_port", cfg["comfy_port"]))
-    if port < 1024 or port > 65535 or port == PORT:
-        raise ValueError("端口需要在 1024–65535 之间，且与启动器端口不同。")
+    if port < 1024 or port > 65535 or port in (PORT, GALLERY_PORT):
+        raise ValueError(f"端口需要在 1024–65535 之间，且不能与启动器（{PORT}）或手机预览（{GALLERY_PORT}）端口冲突。")
     profile = body.get("profile", cfg["profile"])
     if profile not in ("standard", "h3"):
         raise ValueError("未知启动模式。")
-    cfg.update(comfy_root=str(root.resolve()), python=str(python.resolve()), comfy_port=port, profile=profile,
-               lowvram=bool(body.get("lowvram", cfg["lowvram"])), open_editor=bool(body.get("open_editor", cfg["open_editor"])))
+    cfg.update(
+        comfy_root=str(root.resolve()),
+        python=str(python.resolve()),
+        comfy_port=port,
+        profile=profile,
+        lowvram=bool(body.get("lowvram", cfg["lowvram"])),
+        open_editor=bool(body.get("open_editor", cfg["open_editor"])),
+    )
     with CONFIG_LOCK:
         CONFIG.update(cfg)
         write_json(DATA / "config.json", CONFIG)
-    NODE_CACHE.clear()
-    REPAIR_PLANS.clear()
-    DIAGNOSIS = None
+    with STATE_LOCK:
+        NODE_CACHE.clear()
+        REPAIR_PLANS.clear()
+        DIAGNOSIS = None
+    if OUTPUT_GALLERY is not None and comfy_root() != previous_root:
+        OUTPUT_GALLERY.set_root(comfy_root() / "output")
     scan_models()
     return cfg
 
@@ -741,20 +1028,36 @@ def monitor():
     while not STOP_EVENT.is_set():
         cycle_start = time.monotonic()
         try:
-            result = run(["nvidia-smi", "--query-gpu=index,name,memory.total,memory.used,temperature.gpu,utilization.gpu,power.draw,driver_version", "--format=csv,noheader,nounits"], timeout=5)
+            result = run(
+                [
+                    "nvidia-smi",
+                    "--query-gpu=index,name,memory.total,memory.used,temperature.gpu,utilization.gpu,power.draw,driver_version",
+                    "--format=csv,noheader,nounits",
+                ],
+                timeout=5,
+            )
             devices = []
             for row in csv.reader(io.StringIO(result.stdout)):
                 if len(row) < 8:
                     continue
+
                 def number(value):
                     try:
                         return float(value.strip())
                     except ValueError:
                         return None
-                devices.append(dict(zip(("index", "name", "total_mb", "used_mb", "temperature", "utilization", "power_w", "driver"),
-                                        [row[0].strip(), row[1].strip(), *[number(v) for v in row[2:7]], row[7].strip()])))
+
+                devices.append(dict(zip(
+                    ("index", "name", "total_mb", "used_mb", "temperature", "utilization", "power_w", "driver"),
+                    [row[0].strip(), row[1].strip(), *[number(v) for v in row[2:7]], row[7].strip()],
+                )))
             if devices:
-                history.append({"time": time.time(), "used_mb": devices[0]["used_mb"], "utilization": devices[0]["utilization"]})
+                history.append({
+                    "time": time.time(),
+                    "used_mb": devices[0]["used_mb"],
+                    "utilization": devices[0]["utilization"],
+                    "per_device": [d["used_mb"] for d in devices],
+                })
                 history = history[-60:]
             with STATE_LOCK:
                 GPU = {"available": bool(devices), "devices": devices, "history": list(history), "updated_at": time.time()}
@@ -762,9 +1065,15 @@ def monitor():
             with STATE_LOCK:
                 GPU = {"available": False, "devices": [], "history": list(history), "error": str(exc)}
         process = owned_process()
-        state = {"online": False, "managed": process is not None, "stoppable": process is not None,
-                 "state": "starting" if process else "offline", "pid": process.pid if process else None,
-                 "queue_running": 0, "queue_pending": 0}
+        state = {
+            "online": False,
+            "managed": process is not None,
+            "stoppable": process is not None,
+            "state": "starting" if process else "offline",
+            "pid": process.pid if process else None,
+            "queue_running": 0,
+            "queue_pending": 0,
+        }
         try:
             stats = get_local("/system_stats")
             if "system" in stats:
@@ -774,7 +1083,10 @@ def monitor():
                     state.update(stoppable=process is not None, pid=process.pid if process else None)
                 try:
                     queue = get_local("/queue")
-                    state.update(queue_running=len(queue.get("queue_running", [])), queue_pending=len(queue.get("queue_pending", [])))
+                    state.update(
+                        queue_running=len(queue.get("queue_running", [])),
+                        queue_pending=len(queue.get("queue_pending", [])),
+                    )
                 except (OSError, ValueError, urllib.error.URLError):
                     state["queue_unknown"] = True
         except (OSError, ValueError, urllib.error.URLError):
@@ -801,6 +1113,11 @@ class Handler(BaseHTTPRequestHandler):
     server_version = "ComfyLauncher/1.0"
 
     def log_message(self, fmt, *args):
+        # Suppress repetitive 200 polling requests to prevent unbounded log growth.
+        path = urllib.parse.urlsplit(getattr(self, "path", "")).path
+        status = str(args[1]) if len(args) > 1 else ""
+        if path in QUIET_ACCESS_PATHS and status == "200":
+            return
         logging.info("%s %s", self.address_string(), fmt % args)
 
     def valid_host(self):
@@ -819,36 +1136,60 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if not self.valid_host():
             return self.send({"error": "无效的本地地址"}, 403)
-        path = urllib.parse.urlsplit(self.path).path
+        parsed = urllib.parse.urlsplit(self.path)
+        path = parsed.path
         try:
             if path == "/api/bootstrap":
-                return self.send({"token": TOKEN, "config": config(), "editor_url": comfy_url(), "version": "1.0.0", "pid": os.getpid(), "desktop_account": desktop_account(), "instance": INSTANCE})
+                return self.send({
+                    "token": TOKEN,
+                    "config": config(),
+                    "editor_url": comfy_url(),
+                    "gallery_url": gallery_url(),
+                    "version": "1.0.0",
+                    "pid": os.getpid(),
+                    "desktop_account": desktop_account(),
+                    "instance": INSTANCE,
+                })
             if path == "/api/status":
                 with STATE_LOCK:
-                    data = {"gpu": GPU, "service": SERVICE, "models": {k: v for k, v in MODELS.items() if k != "items"},
-                            "model_count": len(MODELS["items"]), "jobs": list(JOBS.values()),
-                            "environment": None if DIAGNOSIS is None else {"healthy": DIAGNOSIS["healthy"], "checked_at": DIAGNOSIS["checked_at"], "gpu": DIAGNOSIS["gpu"]}}
-                    return self.send(data)
+                    jobs_snapshot = [{**j, "log": list(j["log"])} for j in JOBS.values()]
+                    data = {
+                        "gpu": GPU,
+                        "service": dict(SERVICE),
+                        "models": {k: v for k, v in MODELS.items() if k != "items"},
+                        "model_count": len(MODELS["items"]),
+                        "jobs": jobs_snapshot,
+                        "environment": None if DIAGNOSIS is None else {
+                            "healthy": DIAGNOSIS["healthy"],
+                            "checked_at": DIAGNOSIS["checked_at"],
+                            "gpu": DIAGNOSIS["gpu"],
+                        },
+                    }
+                return self.send(data)
             if path == "/api/models":
-                return self.send(MODELS)
+                with STATE_LOCK:
+                    models_snapshot = dict(MODELS)
+                return self.send(models_snapshot)
             if path == "/api/nodes":
                 return self.send({"items": list_nodes()})
             if path == "/api/diagnosis":
-                return self.send(DIAGNOSIS)
+                with STATE_LOCK:
+                    diagnosis_snapshot = DIAGNOSIS
+                return self.send(diagnosis_snapshot)
             if path == "/api/gallery":
                 if OUTPUT_GALLERY is None:
                     raise ValueError("手机预览模块暂不可用，请重新打开启动器。")
                 return self.send(OUTPUT_GALLERY.admin())
+            if path == "/api/cache":
+                return self.send(webview_cache_stats())
             if path == "/api/exit-state":
-                return self.send(dict(EXIT_STATE))
+                with STATE_LOCK:
+                    return self.send(dict(EXIT_STATE))
             if path == "/api/logs":
-                logfile = DATA / "comfyui.log"
-                text = ""
-                if logfile.exists():
-                    with logfile.open("rb") as stream:
-                        stream.seek(max(0, logfile.stat().st_size - 48000))
-                        text = stream.read().decode("utf-8", errors="replace")
-                return self.send({"text": text})
+                query = urllib.parse.parse_qs(parsed.query)
+                since_raw = query.get("since", [None])[0]
+                since = int(since_raw) if since_raw is not None and since_raw != "" else None
+                return self.send(read_comfy_logs(since))
             if path.startswith("/api/"):
                 return self.send({"error": "接口不存在"}, 404)
             filename = "index.html" if path == "/" else path.lstrip("/")
@@ -856,12 +1197,19 @@ class Handler(BaseHTTPRequestHandler):
             if file.is_dir():
                 return self.send({"error": "文件不存在"}, 404)
             data = file.read_bytes()
-            mime = {".js": "text/javascript", ".css": "text/css", ".html": "text/html"}.get(file.suffix, mimetypes.guess_type(file.name)[0] or "application/octet-stream")
+            mime = {".js": "text/javascript", ".css": "text/css", ".html": "text/html"}.get(
+                file.suffix, mimetypes.guess_type(file.name)[0] or "application/octet-stream"
+            )
             self.send_response(200)
             self.send_header("Content-Type", mime + ("; charset=utf-8" if mime.startswith("text/") else ""))
             self.send_header("Content-Length", str(len(data)))
             self.send_header("Cache-Control", "no-cache")
-            self.send_header("Content-Security-Policy", f"default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-src {comfy_url()} http://127.0.0.1:8191; frame-ancestors 'none'; object-src 'none'; base-uri 'self'")
+            self.send_header(
+                "Content-Security-Policy",
+                f"default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; "
+                f"connect-src 'self'; frame-src {comfy_url()} {gallery_url()}; "
+                f"frame-ancestors 'none'; object-src 'none'; base-uri 'self'",
+            )
             self.send_header("X-Content-Type-Options", "nosniff")
             self.end_headers()
             self.wfile.write(data)
@@ -875,35 +1223,39 @@ class Handler(BaseHTTPRequestHandler):
             return self.send({"error": "请求来源无效。"}, 403)
         try:
             length = int(self.headers.get("Content-Length", "0"))
-            if length > 32768:
-                raise ValueError("请求过大。")
+            if length < 0 or length > 32768:
+                raise ValueError("请求大小无效。")
             body = json.loads(self.rfile.read(length) or b"{}")
             if not isinstance(body, dict):
                 raise ValueError("请求格式无效。")
             path = urllib.parse.urlsplit(self.path).path
             routes = {
-                "/api/start": lambda: submit("启动 ComfyUI", start_service),
-                "/api/stop": lambda: submit("停止 ComfyUI", stop_service),
+                "/api/start": lambda: submit("启动 ComfyUI", start_service, group="service"),
+                "/api/stop": lambda: submit("停止 ComfyUI", stop_service, group="service"),
                 "/api/terminal/start": lambda: TERMINAL.start(comfy_root(), config()["python"]),
                 "/api/terminal/read": lambda: TERMINAL.snapshot(int(body.get("cursor", 0)), str(body.get("session", ""))),
                 "/api/terminal/input": lambda: TERMINAL.execute(body.get("command"), str(body.get("session", ""))),
+                "/api/terminal/interrupt": lambda: TERMINAL.interrupt(str(body.get("session", ""))),
                 "/api/terminal/stop": lambda: TERMINAL.stop(str(body.get("session", ""))),
-                "/api/models/scan": lambda: submit("扫描模型目录", scan_models),
-                "/api/models/import": lambda: submit("导入模型", lambda job: import_model(job, body)),
+                "/api/models/scan": lambda: submit("扫描模型目录", scan_models, group="readonly"),
+                "/api/models/import": lambda: submit("导入模型", lambda job: import_model(job, body), group="mutation"),
                 "/api/models/rename": lambda: rename_model(body),
                 "/api/pick-model": pick_model,
-                "/api/nodes/check": lambda: submit("检查节点更新", lambda job: check_node(job, str(body.get("name", "")))),
-                "/api/nodes/update": lambda: submit("更新节点", lambda job: update_node(job, str(body.get("name", "")))),
-                "/api/nodes/rollback": lambda: submit("回退节点版本", lambda job: rollback_node(job, str(body.get("name", "")))),
-                "/api/diagnose": lambda: submit("检查运行环境", diagnose),
-                "/api/repair/plan": lambda: submit("生成修复方案", build_repair_plan),
-                "/api/repair/apply": lambda: submit("修复运行环境", lambda job: apply_repair(job, str(body.get("id", "")))),
+                "/api/nodes/check": lambda: submit("检查节点更新", lambda job: check_node(job, str(body.get("name", ""))), group="readonly"),
+                "/api/nodes/update": lambda: submit("更新节点", lambda job: update_node(job, str(body.get("name", ""))), group="mutation"),
+                "/api/nodes/rollback": lambda: submit("回退节点版本", lambda job: rollback_node(job, str(body.get("name", ""))), group="mutation"),
+                "/api/diagnose": lambda: submit("检查运行环境", diagnose, group="readonly"),
+                "/api/repair/plan": lambda: submit("生成修复方案", build_repair_plan, group="mutation"),
+                "/api/repair/apply": lambda: submit("修复运行环境", lambda job: apply_repair(job, str(body.get("id", ""))), group="mutation"),
                 "/api/reveal": lambda: reveal(body),
                 "/api/config": lambda: update_config(body),
                 "/api/gallery/settings": lambda: update_gallery(body),
+                "/api/cache/clear": clear_webview_cache,
             }
             if path == "/api/editor":
-                if not SERVICE["online"]:
+                with STATE_LOCK:
+                    online = SERVICE["online"]
+                if not online:
                     raise ValueError("请先启动 ComfyUI，待服务就绪后打开节点界面。")
                 return self.send({"ready": True, "url": comfy_url()})
             if path not in routes:
@@ -913,10 +1265,11 @@ class Handler(BaseHTTPRequestHandler):
                     threading.Timer(.3, self.server.shutdown).start()
                     return
                 return self.send({"error": "接口不存在"}, 404)
-            with EXIT_LOCK:
+            # Only check the exit phase under lock; do not hold EXIT_LOCK across long-running handlers.
+            with STATE_LOCK:
                 if EXIT_STATE["phase"] != "running":
                     raise ValueError("启动器正在关闭，请稍候。")
-                return self.send(routes[path]())
+            return self.send(routes[path]())
         except (ValueError, OSError, subprocess.SubprocessError, json.JSONDecodeError) as exc:
             self.send({"error": str(exc)}, 400)
         except Exception:
@@ -931,8 +1284,8 @@ def ensure_output_gallery():
         return True
     gallery = None
     try:
-        gallery = Gallery(comfy_root() / "output", DATA)
-        server = GalleryServer(("127.0.0.1", 8191), gallery, admin=True)
+        gallery = Gallery(comfy_root() / "output", DATA, port=GALLERY_PORT, launcher_port=PORT)
+        server = GalleryServer(("127.0.0.1", GALLERY_PORT), gallery, admin=True)
         gallery.start_watching()
         if gallery.settings["enabled"]:
             try:
@@ -941,7 +1294,10 @@ def ensure_output_gallery():
                 gallery.error = str(exc)
         OUTPUT_GALLERY, GALLERY_SERVER = gallery, server
         threading.Thread(target=server.serve_forever, daemon=True).start()
-        write_json(DATA / "gallery-process.json", {"pid": os.getpid(), "created": psutil.Process().create_time(), "port": 8191, "integrated": True})
+        write_json(
+            DATA / "gallery-process.json",
+            {"pid": os.getpid(), "created": psutil.Process().create_time(), "port": GALLERY_PORT, "integrated": True},
+        )
         return True
     except (OSError, ValueError):
         logging.exception("Could not initialize output browsing")
@@ -961,15 +1317,29 @@ def open_app(url):
     open_desktop(url, DATA)
 
 
+def _initial_background_setup():
+    try:
+        ensure_output_gallery()
+    except Exception:
+        logging.exception("Initial gallery startup failed")
+    try:
+        scan_models()
+    except Exception:
+        logging.exception("Initial model scan failed")
+
+
 def main():
-    global PORT, URL
+    global PORT, GALLERY_PORT, URL
     parser = argparse.ArgumentParser()
     parser.add_argument("--port", type=int, default=8190)
+    parser.add_argument("--gallery-port", type=int, default=8191)
     parser.add_argument("--no-browser", action="store_true")
     parser.add_argument("--page", choices=("home", "editor", "terminal", "gallery"), default="home")
     args = parser.parse_args()
-    PORT, URL = args.port, f"http://127.0.0.1:{args.port}"
-    logging.basicConfig(filename=DATA / "launcher.log", level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s", encoding="utf-8")
+    PORT, GALLERY_PORT = args.port, args.gallery_port
+    URL = f"http://127.0.0.1:{args.port}"
+    log_handler = RotatingFileHandler(DATA / "launcher.log", maxBytes=2 * 1024 * 1024, backupCount=3, encoding="utf-8")
+    logging.basicConfig(handlers=[log_handler], level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     try:
         server = LauncherHTTPServer(("127.0.0.1", PORT), Handler)
     except OSError:
@@ -987,8 +1357,8 @@ def main():
             return
     write_json(DATA / "launcher-process.json", {"pid": os.getpid(), "created": psutil.Process().create_time(), "port": PORT})
     write_json(DATA / "exit-state.json", EXIT_STATE)
-    ensure_output_gallery()
-    scan_models()
+    # Start background initialization after binding so serve_forever responds immediately to double-launches.
+    threading.Thread(target=_initial_background_setup, daemon=True).start()
     threading.Thread(target=monitor, daemon=True).start()
     if not args.no_browser:
         threading.Timer(.3, open_app, [URL + "/#" + args.page]).start()
@@ -997,7 +1367,10 @@ def main():
         server.serve_forever()
     finally:
         STOP_EVENT.set()
-        TERMINAL.stop(TERMINAL.session)
+        try:
+            TERMINAL.stop(TERMINAL.session)
+        except ValueError:
+            pass
         if GALLERY_SERVER is not None:
             GALLERY_SERVER.shutdown()
             GALLERY_SERVER.server_close()

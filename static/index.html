@@ -1,94 +1,590 @@
 <!doctype html>
 <html lang="zh-CN">
-<head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#0b0e12"><title>Comfy / 霓虹赛博启动器</title><link rel="icon" href="launcher.ico?v=2" sizes="any"><link rel="icon" href="logo.svg?v=2" type="image/svg+xml"><link rel="stylesheet" href="style.css"><script src="vendor/lucide.min.js" defer></script><script src="app.js" defer></script></head>
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#0b0e12">
+  <title>Comfy / 霓虹赛博启动器</title>
+  <link rel="icon" href="launcher.ico?v=2" sizes="any">
+  <link rel="icon" href="logo.svg?v=2" type="image/svg+xml">
+  <link rel="stylesheet" href="style.css">
+  <script src="vendor/lucide.min.js" defer></script>
+  <script src="app.js" defer></script>
+</head>
 <body>
 <div class="app-shell">
   <aside class="sidebar">
-    <a class="brand" href="#home" aria-label="Comfy 启动器首页"><span class="brand-mark">c</span><span>COMFY <em>/</em></span></a>
+    <a class="brand" href="#home" aria-label="Comfy 启动器首页">
+      <span class="brand-mark">c</span>
+      <span>COMFY <em>/</em></span>
+    </a>
+
     <div class="nav-caption">WORKSPACE</div>
     <nav class="primary-nav" aria-label="主要界面">
-      <button class="nav-item active" data-page="home"><i data-lucide="layout-dashboard"></i><span>控制中心</span><span class="nav-dot"></span></button>
-      <button class="nav-item" data-page="editor" title="进入 ComfyUI 工作台"><i data-lucide="scan"></i><span>工作台</span><span class="nav-dot"></span></button>
-      <button class="nav-item" data-page="terminal"><i data-lucide="terminal"></i><span>终端</span><span class="nav-dot"></span></button>
+      <button class="nav-item active" data-page="home">
+        <i data-lucide="layout-dashboard"></i>
+        <span>控制中心</span>
+        <span class="nav-dot"></span>
+      </button>
+      <button class="nav-item" data-page="editor" title="进入 ComfyUI 工作台">
+        <i data-lucide="scan"></i>
+        <span>工作台</span>
+        <span class="nav-dot"></span>
+      </button>
+      <button class="nav-item" data-page="terminal">
+        <i data-lucide="terminal"></i>
+        <span>终端</span>
+        <span class="nav-dot"></span>
+      </button>
     </nav>
+
     <div id="control-navigation" class="control-navigation">
-    <div class="nav-caption control-caption">控制中心 / 管理</div>
-    <nav class="secondary-nav" aria-label="控制中心子功能">
-      <button class="nav-item" data-page="models"><i data-lucide="boxes"></i><span>模型管理</span><span class="nav-count" id="nav-model-count">—</span></button>
-      <button class="nav-item" data-page="nodes"><i data-lucide="workflow"></i><span>节点更新</span></button>
-      <button class="nav-item" data-page="gpu"><i data-lucide="activity"></i><span>显存监控</span></button>
-      <button class="nav-item" data-page="environment"><i data-lucide="wrench"></i><span>环境修复</span></button>
-    </nav>
-    <div class="nav-caption directory-caption">控制中心 / 目录</div>
-    <nav class="directory-nav" aria-label="常用目录">
-      <button class="nav-item" data-folder="output" aria-label="打开生成结果目录"><i data-lucide="image"></i><span>生成结果</span></button>
-      <button class="nav-item" data-page="gallery"><i data-lucide="smartphone"></i><span>手机预览</span></button>
-      <button class="nav-item" data-folder="workflows" aria-label="打开工作流目录"><i data-lucide="folder-open"></i><span>工作流目录</span></button>
-    </nav>
+      <div class="nav-caption control-caption">控制中心 / 管理</div>
+      <nav class="secondary-nav" aria-label="控制中心子功能">
+        <button class="nav-item" data-page="models">
+          <i data-lucide="boxes"></i>
+          <span>模型管理</span>
+          <span class="nav-count" id="nav-model-count">—</span>
+        </button>
+        <button class="nav-item" data-page="nodes">
+          <i data-lucide="workflow"></i>
+          <span>节点更新</span>
+        </button>
+        <button class="nav-item" data-page="gpu">
+          <i data-lucide="activity"></i>
+          <span>显存监控</span>
+        </button>
+        <button class="nav-item" data-page="environment">
+          <i data-lucide="wrench"></i>
+          <span>环境修复</span>
+        </button>
+      </nav>
+
+      <div class="nav-caption directory-caption">控制中心 / 目录</div>
+      <nav class="directory-nav" aria-label="常用目录">
+        <button class="nav-item" data-folder="output" aria-label="打开生成结果目录">
+          <i data-lucide="image"></i>
+          <span>生成结果</span>
+        </button>
+        <button class="nav-item" data-page="gallery">
+          <i data-lucide="smartphone"></i>
+          <span>手机预览</span>
+        </button>
+        <button class="nav-item" data-folder="workflows" aria-label="打开工作流目录">
+          <i data-lucide="folder-open"></i>
+          <span>工作流目录</span>
+        </button>
+      </nav>
     </div>
-    <div class="sidebar-bottom"><button class="nav-item" id="settings-button"><i data-lucide="sliders-horizontal"></i><span>启动器设置</span></button><button class="nav-item exit-button" id="exit-button" title="关闭启动器、工作台及终端"><i data-lucide="power"></i><span>关闭启动器</span></button><div class="local-card"><span class="local-symbol"><i data-lucide="hard-drive"></i></span><div><span class="eyebrow">LOCAL FIRST</span><p>创作，由你掌控。</p></div></div><div class="sidebar-version"><span>NEON LAUNCHER</span><span>v1.0</span></div></div>
+
+    <div class="sidebar-bottom">
+      <button class="nav-item" id="settings-button">
+        <i data-lucide="sliders-horizontal"></i>
+        <span>启动器设置</span>
+      </button>
+      <button class="nav-item exit-button" id="exit-button" title="关闭启动器、工作台及终端">
+        <i data-lucide="power"></i>
+        <span>关闭启动器</span>
+      </button>
+      <div class="local-card">
+        <span class="local-symbol"><i data-lucide="hard-drive"></i></span>
+        <div>
+          <span class="eyebrow">LOCAL FIRST</span>
+          <p>创作，由你掌控。</p>
+        </div>
+      </div>
+      <div class="sidebar-version">
+        <span>NEON LAUNCHER</span>
+        <span>v1.0</span>
+      </div>
+    </div>
   </aside>
+
   <div class="workspace">
-    <header class="topbar"><div><div class="eyebrow" id="page-eyebrow">COMMAND CENTER</div><div class="breadcrumb"><span id="page-title">控制中心</span><span class="top-slash">/</span><span class="muted">本地创作空间</span></div></div><div class="top-actions"><span class="connection" id="connection"><span></span>连接中</span><button class="icon-button" id="job-button" aria-label="查看操作记录"><i data-lucide="list-checks"></i><span class="notification-dot" id="job-dot" hidden></span></button><button class="icon-button" id="logs-button" aria-label="打开终端查看运行日志"><i data-lucide="terminal"></i></button></div></header>
+    <header class="topbar">
+      <div>
+        <div class="eyebrow" id="page-eyebrow">COMMAND CENTER</div>
+        <div class="breadcrumb">
+          <span id="page-title">控制中心</span>
+          <span class="top-slash">/</span>
+          <span class="muted">本地创作空间</span>
+        </div>
+      </div>
+      <div class="top-actions">
+        <span class="connection" id="connection"><span></span>连接中</span>
+        <button class="icon-button" id="job-button" aria-label="查看操作记录">
+          <i data-lucide="list-checks"></i>
+          <span class="notification-dot" id="job-dot" hidden></span>
+        </button>
+        <button class="icon-button" id="logs-button" aria-label="打开终端查看运行日志">
+          <i data-lucide="terminal"></i>
+        </button>
+      </div>
+    </header>
+
     <main>
       <section class="page" id="page-home" aria-label="控制中心">
-        <div class="hero"><div class="hero-copy"><span class="status-label" id="hero-status"><span></span>正在检查服务状态</span><h1>你的灵感，<br>即刻点燃<span class="accent">。</span></h1><p class="hero-description">从一键启动到每一次生成，让创作保持流畅。</p><div class="hero-actions"><button class="button primary large" id="launch-button"><i data-lucide="power"></i><span>一键启动</span><i data-lucide="arrow-right"></i></button><button class="button outline large" data-editor>工作台<i data-lucide="maximize"></i></button></div><p class="hero-foot"><i data-lucide="workflow"></i>启动后自动进入内置 ComfyUI 工作台</p></div><div class="hero-art" aria-hidden="true"><div class="art-grid"></div><div class="art-orbit"></div><span class="art-c">C</span><span class="art-tag">CREATIVE ENGINE / LOCAL</span></div><span class="hero-index" aria-hidden="true">01 / IGNITE</span></div>
-        <div class="resource-grid"><section class="panel gpu-summary"><div class="panel-heading"><div class="row"><span class="mini-icon"><i data-lucide="cpu"></i></span><h2>GPU 显存</h2></div><button class="text-button" data-go="gpu">实时监控<i data-lucide="arrow-up-right"></i></button></div><div class="memory-heading"><div class="big-number"><span id="home-gpu-used">—</span><small>/ <span id="home-gpu-total">—</span> GB</small></div><span class="chip" id="home-gpu-temp">— °C</span></div><div class="meter"><span id="home-gpu-bar"></span></div><div class="between small muted"><span id="home-gpu-name">读取显卡信息中…</span><span id="home-gpu-percent">—%</span></div></section><section class="panel environment-summary"><div class="panel-heading"><div class="row"><span class="mini-icon"><i data-lucide="shield-check"></i></span><h2>运行环境</h2></div><span class="tiny-status" id="env-badge">待检测</span></div><h3 id="env-title">检查一下，安心创作</h3><p class="muted" id="env-subtitle">Python / PyTorch / CUDA</p><div class="between environment-bottom"><span class="small muted" id="profile-label">默认环境 · 低显存模式</span><button class="text-button" data-go="environment">检查环境<i data-lucide="arrow-right"></i></button></div></section></div>
-        <div class="section-label"><h2>创作工具箱</h2><span class="eyebrow">KEEP YOUR FLOW</span></div>
-        <div class="tool-grid"><button class="tool-card" data-go="models"><div class="between"><span class="tool-icon"><i data-lucide="boxes"></i></span><i data-lucide="arrow-up-right" class="card-arrow"></i></div><h3>模型仓库</h3><p id="home-models">正在扫描本地模型…</p><span class="tool-bottom">管理与导入<span>MODELS</span></span></button><button class="tool-card" data-go="nodes"><div class="between"><span class="tool-icon"><i data-lucide="git-pull-request"></i></span><i data-lucide="arrow-up-right" class="card-arrow"></i></div><h3>节点更新</h3><p id="home-nodes">查看自定义节点</p><span class="tool-bottom">检查更新与版本回退<span>NODES</span></span></button><button class="tool-card" data-go="environment"><div class="between"><span class="tool-icon"><i data-lucide="wrench"></i></span><i data-lucide="arrow-up-right" class="card-arrow"></i></div><h3>环境修复</h3><p>检测依赖，定位运行问题</p><span class="tool-bottom">诊断与修复方案<span>REPAIR</span></span></button></div>
-        <div class="quick-row"><div class="row small muted"><span class="pulse-dot" id="engine-dot"></span><span id="engine-detail">等待服务启动</span></div></div>
+        <div class="hero">
+          <div class="hero-copy">
+            <span class="status-label" id="hero-status"><span></span>正在检查服务状态</span>
+            <h1>你的灵感，<br>即刻点燃<span class="accent">。</span></h1>
+            <p class="hero-description">从一键启动到每一次生成，让创作保持流畅。</p>
+            <div class="hero-actions">
+              <button class="button primary large" id="launch-button">
+                <i data-lucide="power"></i>
+                <span>一键启动</span>
+                <i data-lucide="arrow-right"></i>
+              </button>
+              <button class="button outline large" data-editor>
+                工作台<i data-lucide="maximize"></i>
+              </button>
+            </div>
+            <p class="hero-foot"><i data-lucide="workflow"></i>启动后自动进入内置 ComfyUI 工作台</p>
+          </div>
+          <div class="hero-art" aria-hidden="true">
+            <div class="art-grid"></div>
+            <div class="art-orbit"></div>
+            <span class="art-c">C</span>
+            <span class="art-tag">CREATIVE ENGINE / LOCAL</span>
+          </div>
+          <span class="hero-index" aria-hidden="true">01 / IGNITE</span>
+        </div>
+
+        <div class="resource-grid">
+          <section class="panel gpu-summary">
+            <div class="panel-heading">
+              <div class="row">
+                <span class="mini-icon"><i data-lucide="cpu"></i></span>
+                <h2>GPU 显存</h2>
+              </div>
+              <button class="text-button" data-go="gpu">实时监控<i data-lucide="arrow-up-right"></i></button>
+            </div>
+            <div class="memory-heading">
+              <div class="big-number">
+                <span id="home-gpu-used">—</span><small>/ <span id="home-gpu-total">—</span> GB</small>
+              </div>
+              <span class="chip" id="home-gpu-temp">— °C</span>
+            </div>
+            <div class="meter"><span id="home-gpu-bar"></span></div>
+            <div class="between small muted">
+              <span id="home-gpu-name">读取显卡信息中…</span>
+              <span id="home-gpu-percent">—%</span>
+            </div>
+          </section>
+
+          <section class="panel environment-summary">
+            <div class="panel-heading">
+              <div class="row">
+                <span class="mini-icon"><i data-lucide="shield-check"></i></span>
+                <h2>运行环境</h2>
+              </div>
+              <span class="tiny-status" id="env-badge">待检测</span>
+            </div>
+            <h3 id="env-title">检查一下，安心创作</h3>
+            <p class="muted" id="env-subtitle">Python / PyTorch / CUDA</p>
+            <div class="between environment-bottom">
+              <span class="small muted" id="profile-label">默认环境 · 低显存模式</span>
+              <button class="text-button" data-go="environment">检查环境<i data-lucide="arrow-right"></i></button>
+            </div>
+          </section>
+        </div>
+
+        <div class="section-label">
+          <h2>创作工具箱</h2>
+          <span class="eyebrow">KEEP YOUR FLOW</span>
+        </div>
+        <div class="tool-grid">
+          <button class="tool-card" data-go="models">
+            <div class="between">
+              <span class="tool-icon"><i data-lucide="boxes"></i></span>
+              <i data-lucide="arrow-up-right" class="card-arrow"></i>
+            </div>
+            <h3>模型仓库</h3>
+            <p id="home-models">正在扫描本地模型…</p>
+            <span class="tool-bottom">管理与导入<span>MODELS</span></span>
+          </button>
+          <button class="tool-card" data-go="nodes">
+            <div class="between">
+              <span class="tool-icon"><i data-lucide="git-pull-request"></i></span>
+              <i data-lucide="arrow-up-right" class="card-arrow"></i>
+            </div>
+            <h3>节点更新</h3>
+            <p id="home-nodes">查看自定义节点</p>
+            <span class="tool-bottom">检查更新与版本回退<span>NODES</span></span>
+          </button>
+          <button class="tool-card" data-go="environment">
+            <div class="between">
+              <span class="tool-icon"><i data-lucide="wrench"></i></span>
+              <i data-lucide="arrow-up-right" class="card-arrow"></i>
+            </div>
+            <h3>环境修复</h3>
+            <p>检测依赖，定位运行问题</p>
+            <span class="tool-bottom">诊断与修复方案<span>REPAIR</span></span>
+          </button>
+        </div>
+
+        <div class="quick-row">
+          <div class="row small muted">
+            <span class="pulse-dot" id="engine-dot"></span>
+            <span id="engine-detail">等待服务启动</span>
+          </div>
+        </div>
       </section>
-      <section class="page" id="page-models" aria-label="模型管理" hidden><div class="page-heading"><div><h1>你的模型仓库<span class="accent">。</span></h1><p>整理本地模型，为下一次创作做好准备。</p></div><div class="row wrap"><button class="button" id="scan-models"><i data-lucide="scan-line"></i>重新扫描</button><button class="button primary" id="import-model"><i data-lucide="plus"></i>导入模型</button></div></div><div class="panel model-toolbar"><div class="search-field"><i data-lucide="search"></i><input type="search" id="model-search" aria-label="搜索模型" placeholder="搜索文件名、格式或分类…"></div><select id="model-category" aria-label="模型分类"><option value="">所有分类</option></select><button class="icon-button" data-folder="models" aria-label="打开模型目录"><i data-lucide="folder-open"></i></button></div><div class="between list-summary"><span id="model-summary" class="small muted">正在加载…</span><span class="small muted">本地文件 · 不加载模型权重</span></div><div class="panel table-wrap"><table class="model-table"><thead><tr><th>模型文件</th><th>分类</th><th>大小</th><th class="align-right">操作</th></tr></thead><tbody id="model-list"></tbody></table><div id="model-empty" class="empty" hidden><i data-lucide="search-x"></i><h3>没有匹配的模型</h3><p>试试其他关键词或模型分类。</p></div></div><p class="page-note"><i data-lucide="info"></i>重命名会改变工作流引用的文件名；导入保留源文件，并在复制完成后显示新模型。</p></section>
-      <section class="page" id="page-nodes" aria-label="节点更新" hidden><div class="page-heading"><div><h1>保持节点新鲜<span class="accent">。</span></h1><p>查看版本变化，再决定何时更新。</p></div><button class="button" data-folder="nodes"><i data-lucide="folder-open"></i>节点目录</button></div><div class="notice"><i data-lucide="git-branch"></i><div>支持 Git 仓库的更新与回退。<span>更新前需要停止 ComfyUI；本地修改会被保留并阻止自动更新。</span></div></div><div id="node-list" class="node-list"><div class="empty">正在读取节点仓库…</div></div></section>
-      <section class="page" id="page-gpu" aria-label="显存监控" hidden><div class="page-heading"><div><h1>每一份算力，都看得见<span class="accent">。</span></h1><p id="gpu-page-name">NVIDIA GPU · 实时设备监控</p></div><span class="chip live-chip"><span class="pulse-dot"></span>每 2 秒采样</span></div><div class="gpu-metrics" id="gpu-metrics"></div><section class="panel chart-panel"><div class="panel-heading"><div><h2>显存占用趋势</h2><p class="small muted">最近 60 次采样 · 单位 GB</p></div><span class="chart-current" id="chart-current">— GB</span></div><div class="chart-container"><svg id="gpu-chart" role="img" aria-label="实时显存占用历史图"></svg><div class="chart-empty" id="gpu-chart-empty">等待显卡采样数据…</div></div><div class="between small muted"><span>约 2 分钟前</span><span>现在</span></div></section><div class="notice"><i data-lucide="info"></i><div>显存数据来自 NVIDIA 驱动。<span>包括桌面、其他应用与 ComfyUI 的总占用；服务启动前也可能已有显存使用。</span></div></div></section>
-      <section class="page" id="page-environment" aria-label="环境修复" hidden><div class="page-heading"><div><h1>把创作环境，照顾好<span class="accent">。</span></h1><p>检查核心依赖和 CUDA，查看可执行的修复方案。</p></div><button class="button primary" id="diagnose-button"><i data-lucide="scan-line"></i>检测环境</button></div><div class="panel diagnostic-intro"><div class="tool-icon"><i data-lucide="shield-check"></i></div><div><h2 id="diagnosis-title">从一次环境检查开始</h2><p class="muted small" id="diagnosis-description">读取 Python、PyTorch、CUDA 和核心依赖状态。</p></div><button class="button" id="repair-plan-button"><i data-lucide="wrench"></i>生成修复方案</button></div><div id="diagnosis-content"><div class="empty panel"><i data-lucide="scan-heart"></i><h3>还没有检测结果</h3><p>点击「检测环境」获取当前环境的真实状态。</p></div></div><p class="page-note"><i data-lucide="lock-keyhole"></i>自动修复锁定现有 GPU 与二进制基础组件版本，执行前会保存依赖清单。节点特有依赖冲突在报告中单独展示。</p></section>
+
+      <section class="page" id="page-models" aria-label="模型管理" hidden>
+        <div class="page-heading">
+          <div>
+            <h1>你的模型仓库<span class="accent">。</span></h1>
+            <p>整理本地模型，为下一次创作做好准备。</p>
+          </div>
+          <div class="row wrap">
+            <button class="button" id="scan-models"><i data-lucide="scan-line"></i>重新扫描</button>
+            <button class="button primary" id="import-model"><i data-lucide="plus"></i>导入模型</button>
+          </div>
+        </div>
+        <div class="panel model-toolbar">
+          <div class="search-field">
+            <i data-lucide="search"></i>
+            <input type="search" id="model-search" aria-label="搜索模型" placeholder="搜索文件名、格式或分类…">
+          </div>
+          <select id="model-category" aria-label="模型分类">
+            <option value="">所有分类</option>
+          </select>
+          <button class="icon-button" data-folder="models" aria-label="打开模型目录">
+            <i data-lucide="folder-open"></i>
+          </button>
+        </div>
+        <div class="between list-summary">
+          <span id="model-summary" class="small muted">正在加载…</span>
+          <span class="small muted">本地文件 · 不加载模型权重</span>
+        </div>
+        <div class="panel table-wrap">
+          <table class="model-table">
+            <thead>
+              <tr>
+                <th>模型文件</th>
+                <th>分类</th>
+                <th>大小</th>
+                <th class="align-right">操作</th>
+              </tr>
+            </thead>
+            <tbody id="model-list"></tbody>
+          </table>
+          <div id="model-empty" class="empty" hidden>
+            <i data-lucide="search-x"></i>
+            <h3>没有匹配的模型</h3>
+            <p>试试其他关键词或模型分类。</p>
+          </div>
+        </div>
+        <p class="page-note">
+          <i data-lucide="info"></i>重命名会改变工作流引用的文件名；导入保留源文件，并在复制完成后显示新模型。
+        </p>
+      </section>
+
+      <section class="page" id="page-nodes" aria-label="节点更新" hidden>
+        <div class="page-heading">
+          <div>
+            <h1>保持节点新鲜<span class="accent">。</span></h1>
+            <p>查看版本变化，再决定何时更新。</p>
+          </div>
+          <button class="button" data-folder="nodes"><i data-lucide="folder-open"></i>节点目录</button>
+        </div>
+        <div class="notice">
+          <i data-lucide="git-branch"></i>
+          <div>
+            支持 Git 仓库的更新与回退。
+            <span>更新前需要停止 ComfyUI；本地修改会被保留并阻止自动更新。</span>
+          </div>
+        </div>
+        <div id="node-list" class="node-list">
+          <div class="empty">正在读取节点仓库…</div>
+        </div>
+      </section>
+
+      <section class="page" id="page-gpu" aria-label="显存监控" hidden>
+        <div class="page-heading">
+          <div>
+            <h1>每一份算力，都看得见<span class="accent">。</span></h1>
+            <p id="gpu-page-name">NVIDIA GPU · 实时设备监控</p>
+          </div>
+          <div class="row">
+            <select id="gpu-device-select" aria-label="选择显卡" hidden></select>
+            <span class="chip live-chip"><span class="pulse-dot"></span>每 2 秒采样</span>
+          </div>
+        </div>
+        <div class="gpu-metrics" id="gpu-metrics"></div>
+        <section class="panel chart-panel">
+          <div class="panel-heading">
+            <div>
+              <h2>显存占用趋势</h2>
+              <p class="small muted">最近 60 次采样 · 单位 GB</p>
+            </div>
+            <span class="chart-current" id="chart-current">— GB</span>
+          </div>
+          <div class="chart-container">
+            <svg id="gpu-chart" role="img" aria-label="实时显存占用历史图"></svg>
+            <div class="chart-empty" id="gpu-chart-empty">等待显卡采样数据…</div>
+          </div>
+          <div class="between small muted">
+            <span>约 2 分钟前</span>
+            <span>现在</span>
+          </div>
+        </section>
+        <div class="notice">
+          <i data-lucide="info"></i>
+          <div>
+            显存数据来自 NVIDIA 驱动。
+            <span>包括桌面、其他应用与 ComfyUI 的总占用；服务启动前也可能已有显存使用。</span>
+          </div>
+        </div>
+      </section>
+
+      <section class="page" id="page-environment" aria-label="环境修复" hidden>
+        <div class="page-heading">
+          <div>
+            <h1>把创作环境，照顾好<span class="accent">。</span></h1>
+            <p>检查核心依赖和 CUDA，查看可执行的修复方案。</p>
+          </div>
+          <button class="button primary" id="diagnose-button"><i data-lucide="scan-line"></i>检测环境</button>
+        </div>
+        <div class="panel diagnostic-intro">
+          <div class="tool-icon"><i data-lucide="shield-check"></i></div>
+          <div>
+            <h2 id="diagnosis-title">从一次环境检查开始</h2>
+            <p class="muted small" id="diagnosis-description">读取 Python、PyTorch、CUDA 和核心依赖状态。</p>
+          </div>
+          <button class="button" id="repair-plan-button"><i data-lucide="wrench"></i>生成修复方案</button>
+        </div>
+        <div id="diagnosis-content">
+          <div class="empty panel">
+            <i data-lucide="scan-heart"></i>
+            <h3>还没有检测结果</h3>
+            <p>点击「检测环境」获取当前环境的真实状态。</p>
+          </div>
+        </div>
+        <p class="page-note">
+          <i data-lucide="lock-keyhole"></i>自动修复锁定现有 GPU 与二进制基础组件版本，执行前会保存依赖清单。节点特有依赖冲突在报告中单独展示。
+        </p>
+      </section>
+
       <section class="page" id="page-gallery" aria-label="手机预览" hidden>
-        <div class="page-heading"><div><h1>通过 Wi-Fi，查看 output<span class="accent">。</span></h1><p>手机连接同一局域网，打开地址即可浏览，无需访问码。</p></div><span class="chip" id="gallery-share-status" role="status">正在读取状态</span></div>
+        <div class="page-heading">
+          <div>
+            <h1>通过 Wi-Fi，查看 output<span class="accent">。</span></h1>
+            <p>手机连接同一局域网，打开地址即可浏览，无需访问码。</p>
+          </div>
+          <span class="chip" id="gallery-share-status" role="status">正在读取状态</span>
+        </div>
         <div class="gallery-settings-grid">
-          <section class="panel gallery-setting-card"><div class="panel-heading"><h2><span class="gallery-step mono">01</span>开启文件夹预览</h2><i data-lucide="wifi"></i></div><label for="gallery-network">电脑的 Wi-Fi / 局域网地址</label><select id="gallery-network" disabled aria-label="手机预览使用的网络地址"></select><button class="button primary" id="gallery-toggle" disabled><i data-lucide="power"></i><span>开启手机预览</span></button><p class="small muted">随启动器运行，ComfyUI 停止生成后仍可浏览已保存图片。</p></section>
-          <section class="panel gallery-setting-card"><div class="panel-heading"><h2><span class="gallery-step mono">02</span>用手机浏览器打开</h2><i data-lucide="smartphone"></i></div><label for="gallery-address">手机访问地址</label><div class="gallery-address-row"><input id="gallery-address" class="mono" readonly value="开启预览后显示地址" aria-label="手机访问地址"><button class="button" id="gallery-copy" disabled><i data-lucide="copy"></i>复制</button></div><div class="gallery-direct-label"><span class="pulse-dot"></span>直接访问 · 无需登录</div><p class="small muted">连接此局域网的设备均可查看分享的图片。</p></section>
+          <section class="panel gallery-setting-card">
+            <div class="panel-heading">
+              <h2><span class="gallery-step mono">01</span>开启文件夹预览</h2>
+              <i data-lucide="wifi"></i>
+            </div>
+            <label for="gallery-network">电脑的 Wi-Fi / 局域网地址</label>
+            <div class="gallery-network-row">
+              <select id="gallery-network" disabled aria-label="手机预览使用的网络地址"></select>
+              <button class="icon-button" id="gallery-refresh-networks" aria-label="刷新局域网地址" title="刷新网卡列表">
+                <i data-lucide="refresh-cw"></i>
+              </button>
+            </div>
+            <button class="button primary" id="gallery-toggle" disabled>
+              <i data-lucide="power"></i><span>开启手机预览</span>
+            </button>
+            <p class="small muted">随启动器运行，ComfyUI 停止生成后仍可浏览已保存图片。</p>
+          </section>
+
+          <section class="panel gallery-setting-card">
+            <div class="panel-heading">
+              <h2><span class="gallery-step mono">02</span>用手机浏览器打开</h2>
+              <i data-lucide="smartphone"></i>
+            </div>
+            <label for="gallery-address">手机访问地址</label>
+            <div class="gallery-address-row">
+              <input id="gallery-address" class="mono" readonly value="开启预览后显示地址" aria-label="手机访问地址">
+              <button class="button" id="gallery-copy" disabled><i data-lucide="copy"></i>复制</button>
+            </div>
+            <div class="gallery-direct-label"><span class="pulse-dot"></span>直接访问 · 无需登录</div>
+            <p class="small muted">连接此局域网的设备均可查看分享的图片。</p>
+          </section>
         </div>
         <p class="gallery-error" id="gallery-settings-error" role="alert" hidden></p>
-        <section class="panel gallery-folder-card"><span class="tool-icon"><i data-lucide="folder-open"></i></span><div><h2>分享的本地文件夹</h2><p id="gallery-root" class="mono">正在读取…</p><p class="small muted">包含子文件夹 · 只读浏览与保存原图</p></div><button class="button small" data-folder="output"><i data-lucide="external-link"></i>打开文件夹</button></section>
-        <div class="gallery-facts"><div><i data-lucide="refresh-cw"></i><div><strong>自动检查更新</strong><p id="gallery-update-detail">约每 3 秒检查新图片</p></div></div><div><i data-lucide="hard-drive"></i><div><strong>原文件直读</strong><p>不生成额外图片缓存</p></div></div><div><i data-lucide="cpu"></i><div><strong>轻量文件服务</strong><p>不调用 GPU / CUDA</p></div></div></div>
-        <div class="gallery-preview-heading"><span class="small muted">也可以直接在启动器里浏览。</span><button class="button small" id="gallery-preview-toggle" disabled><i data-lucide="images"></i><span>在启动器中预览</span></button></div>
-        <div id="gallery-inline-preview" hidden><iframe id="gallery-frame" title="output 本地文件夹预览" loading="lazy"></iframe></div>
-      </section>
-      <section class="page terminal-page" id="page-terminal" aria-label="终端" hidden>
-        <div class="page-heading terminal-heading"><div><span class="eyebrow">YOUR LOCAL CONSOLE</span><h1>运行的每一步，都在这里<span class="accent">。</span></h1><p>查看引擎输出，或开启一个 PowerShell 命令会话。</p></div><button class="button" data-folder="logs"><i data-lucide="folder-open"></i>日志目录</button></div>
-        <div class="terminal-card">
-          <div class="terminal-toolbar"><div class="terminal-tabs" role="tablist" aria-label="终端内容"><button class="terminal-tab active" id="terminal-tab-comfy" data-terminal-tab="comfy" role="tab" aria-selected="true" aria-controls="terminal-panel-comfy"><i data-lucide="activity"></i>ComfyUI 输出</button><button class="terminal-tab" id="terminal-tab-shell" data-terminal-tab="shell" role="tab" aria-selected="false" aria-controls="terminal-panel-shell" tabindex="-1"><i data-lucide="terminal"></i>PowerShell</button></div><div class="terminal-tools"><button class="icon-button" id="terminal-copy" aria-label="复制当前终端输出" title="复制输出"><i data-lucide="copy"></i></button><button class="icon-button" id="terminal-clear" aria-label="清空当前终端显示" title="清空显示"><i data-lucide="eraser"></i></button></div></div>
-          <div class="terminal-sessionbar"><span class="terminal-session-status" id="terminal-session-status" role="status"><span class="pulse-dot stopped"></span><span>正在读取状态</span></span><span class="terminal-location mono" id="terminal-location"></span><button class="button small primary" id="terminal-toggle"><i data-lucide="power"></i><span>启动 ComfyUI</span></button></div>
-          <div class="terminal-panel" id="terminal-panel-comfy" role="tabpanel" aria-labelledby="terminal-tab-comfy"><pre class="terminal-output" id="terminal-comfy-output" tabindex="0" aria-label="ComfyUI 实时输出"></pre><div class="terminal-empty" id="terminal-comfy-empty"><i data-lucide="activity"></i><h2>等待引擎输出</h2><p>点击「启动 ComfyUI」，运行日志会实时显示在这里。</p></div></div>
-          <div class="terminal-panel" id="terminal-panel-shell" role="tabpanel" aria-labelledby="terminal-tab-shell" hidden><pre class="terminal-output" id="terminal-shell-output" tabindex="0" aria-label="PowerShell 输出"></pre><div class="terminal-empty" id="terminal-shell-empty"><i data-lucide="terminal"></i><h2>你的命令空间，随时就绪</h2><p>开启终端后，可在当前 ComfyUI 目录执行 PowerShell 命令。</p><button class="button primary" id="terminal-open"><i data-lucide="power"></i>开启终端</button></div></div>
-          <form id="terminal-command-form" class="terminal-command-form" hidden><span class="terminal-prompt mono">PS <span aria-hidden="true">›</span></span><textarea id="terminal-command" rows="1" aria-label="PowerShell 命令" placeholder="输入命令，Enter 执行 · Shift+Enter 换行" spellcheck="false" autocomplete="off" disabled></textarea><button class="button small" type="submit" id="terminal-send" disabled><i data-lucide="corner-down-left"></i>执行</button></form>
-          <div class="terminal-footer"><span id="terminal-footnote">实时日志 · 每秒刷新</span><label class="terminal-follow"><input type="checkbox" id="terminal-follow" checked>自动滚动</label></div>
+        <section class="panel gallery-folder-card">
+          <span class="tool-icon"><i data-lucide="folder-open"></i></span>
+          <div>
+            <h2>分享的本地文件夹</h2>
+            <p id="gallery-root" class="mono">正在读取…</p>
+            <p class="small muted">包含子文件夹 · 只读浏览与保存原图</p>
+          </div>
+          <button class="button small" data-folder="output"><i data-lucide="external-link"></i>打开文件夹</button>
+        </section>
+        <div class="gallery-facts">
+          <div>
+            <i data-lucide="refresh-cw"></i>
+            <div>
+              <strong>自动检查更新</strong>
+              <p id="gallery-update-detail">约每 3 秒检查新图片</p>
+            </div>
+          </div>
+          <div>
+            <i data-lucide="hard-drive"></i>
+            <div>
+              <strong>原文件直读</strong>
+              <p>不生成额外图片缓存</p>
+            </div>
+          </div>
+          <div>
+            <i data-lucide="cpu"></i>
+            <div>
+              <strong>轻量文件服务</strong>
+              <p>不调用 GPU / CUDA</p>
+            </div>
+          </div>
         </div>
-        <p class="page-note"><i data-lucide="info"></i>PowerShell 会话支持命令、变量和目录切换。关闭终端会结束该会话及其命令；ComfyUI 由「停止 ComfyUI」单独控制。</p>
+        <div class="gallery-preview-heading">
+          <span class="small muted">也可以直接在启动器里浏览。</span>
+          <button class="button small" id="gallery-preview-toggle" disabled>
+            <i data-lucide="images"></i><span>在启动器中预览</span>
+          </button>
+        </div>
+        <div id="gallery-inline-preview" hidden>
+          <iframe id="gallery-frame" title="output 本地文件夹预览" loading="lazy"></iframe>
+        </div>
+      </section>
+
+      <section class="page terminal-page" id="page-terminal" aria-label="终端" hidden>
+        <div class="page-heading terminal-heading">
+          <div>
+            <span class="eyebrow">YOUR LOCAL CONSOLE</span>
+            <h1>运行的每一步，都在这里<span class="accent">。</span></h1>
+            <p>查看引擎输出，或开启一个 PowerShell 命令会话。</p>
+          </div>
+          <button class="button" data-folder="logs"><i data-lucide="folder-open"></i>日志目录</button>
+        </div>
+        <div class="terminal-card">
+          <div class="terminal-toolbar">
+            <div class="terminal-tabs" role="tablist" aria-label="终端内容">
+              <button class="terminal-tab active" id="terminal-tab-comfy" data-terminal-tab="comfy" role="tab" aria-selected="true" aria-controls="terminal-panel-comfy">
+                <i data-lucide="activity"></i>ComfyUI 输出
+              </button>
+              <button class="terminal-tab" id="terminal-tab-shell" data-terminal-tab="shell" role="tab" aria-selected="false" aria-controls="terminal-panel-shell" tabindex="-1">
+                <i data-lucide="terminal"></i>PowerShell
+              </button>
+            </div>
+            <div class="terminal-tools">
+              <button class="icon-button" id="terminal-copy" aria-label="复制当前终端输出" title="复制输出">
+                <i data-lucide="copy"></i>
+              </button>
+              <button class="icon-button" id="terminal-clear" aria-label="清空当前终端显示" title="清空显示">
+                <i data-lucide="eraser"></i>
+              </button>
+            </div>
+          </div>
+          <div class="terminal-sessionbar">
+            <span class="terminal-session-status" id="terminal-session-status" role="status">
+              <span class="pulse-dot stopped"></span><span>正在读取状态</span>
+            </span>
+            <span class="terminal-location mono" id="terminal-location"></span>
+            <div class="row">
+              <button class="button small" id="terminal-interrupt" hidden>
+                <i data-lucide="square"></i><span>中断命令</span>
+              </button>
+              <button class="button small primary" id="terminal-toggle">
+                <i data-lucide="power"></i><span>启动 ComfyUI</span>
+              </button>
+            </div>
+          </div>
+          <div class="terminal-panel" id="terminal-panel-comfy" role="tabpanel" aria-labelledby="terminal-tab-comfy">
+            <pre class="terminal-output" id="terminal-comfy-output" tabindex="0" aria-label="ComfyUI 实时输出"></pre>
+            <div class="terminal-empty" id="terminal-comfy-empty">
+              <i data-lucide="activity"></i>
+              <h2>等待引擎输出</h2>
+              <p>点击「启动 ComfyUI」，运行日志会实时显示在这里。</p>
+            </div>
+          </div>
+          <div class="terminal-panel" id="terminal-panel-shell" role="tabpanel" aria-labelledby="terminal-tab-shell" hidden>
+            <pre class="terminal-output" id="terminal-shell-output" tabindex="0" aria-label="PowerShell 输出"></pre>
+            <div class="terminal-empty" id="terminal-shell-empty">
+              <i data-lucide="terminal"></i>
+              <h2>你的命令空间，随时就绪</h2>
+              <p>开启终端后，可在当前 ComfyUI 目录执行 PowerShell 命令。</p>
+              <button class="button primary" id="terminal-open"><i data-lucide="power"></i>开启终端</button>
+            </div>
+          </div>
+          <form id="terminal-command-form" class="terminal-command-form" hidden>
+            <span class="terminal-prompt mono">PS <span aria-hidden="true">›</span></span>
+            <textarea id="terminal-command" rows="1" aria-label="PowerShell 命令" placeholder="输入命令，Enter 执行 · Shift+Enter 换行" spellcheck="false" autocomplete="off" disabled></textarea>
+            <button class="button small" type="submit" id="terminal-send" disabled>
+              <i data-lucide="corner-down-left"></i>执行
+            </button>
+          </form>
+          <div class="terminal-footer">
+            <span id="terminal-footnote">实时日志 · 每秒刷新</span>
+            <label class="terminal-follow"><input type="checkbox" id="terminal-follow" checked>自动滚动</label>
+          </div>
+        </div>
+        <p class="page-note">
+          <i data-lucide="info"></i>PowerShell 会话支持命令、变量和目录切换。中断命令可停止正在执行的外部子进程；关闭终端会结束整个会话；ComfyUI 由「停止 ComfyUI」单独控制。
+        </p>
       </section>
     </main>
-    <footer class="footer"><span class="mono" id="footer-address">LOCAL / 127.0.0.1:8189</span><span><span class="footer-square"></span> YOUR IDEAS. YOUR MACHINE.</span></footer>
+
+    <footer class="footer">
+      <span class="mono" id="footer-address">LOCAL / 127.0.0.1:8189</span>
+      <span><span class="footer-square"></span> YOUR IDEAS. YOUR MACHINE.</span>
+    </footer>
   </div>
-<section id="editor-workspace" class="editor-workspace" aria-label="ComfyUI 工作台" hidden>
-  <header class="editor-toolbar">
-    <button class="button small" id="editor-back"><i data-lucide="arrow-left"></i><span>控制中心</span></button>
-    <div class="editor-heading"><span class="editor-brand" aria-hidden="true">c</span><strong>ComfyUI 工作台</strong></div>
-    <span class="editor-status" id="editor-status" role="status"><span class="pulse-dot"></span><span id="editor-status-text">正在连接…</span></span>
-    <div class="editor-actions"><button class="icon-button" id="editor-reload" aria-label="刷新节点界面" title="刷新节点界面"><i data-lucide="rotate-cw"></i></button><button class="button small" id="editor-fullscreen" aria-label="全屏显示" aria-pressed="false"><i data-lucide="maximize"></i><span>全屏显示</span></button></div>
-  </header>
-  <div class="editor-stage">
-    <iframe id="comfy-frame" title="ComfyUI 节点工作台" allow="clipboard-read; clipboard-write; fullscreen" allowfullscreen></iframe>
-    <div class="editor-cover" id="editor-cover">
-      <span class="editor-cover-mark" aria-hidden="true"><i data-lucide="workflow"></i></span>
-      <h1 id="editor-cover-title">连接你的创作空间</h1>
-      <p id="editor-cover-detail">ComfyUI 就绪后将在这里显示完整节点界面。</p>
-      <button class="button primary" id="editor-start" hidden><i data-lucide="power"></i>一键启动 ComfyUI</button>
-      <button class="button" id="editor-retry" hidden><i data-lucide="rotate-cw"></i>重新加载工作台</button>
+
+  <section id="editor-workspace" class="editor-workspace" aria-label="ComfyUI 工作台" hidden>
+    <header class="editor-toolbar">
+      <button class="button small" id="editor-back"><i data-lucide="arrow-left"></i><span>控制中心</span></button>
+      <div class="editor-heading">
+        <span class="editor-brand" aria-hidden="true">c</span>
+        <strong>ComfyUI 工作台</strong>
+      </div>
+      <span class="editor-status" id="editor-status" role="status">
+        <span class="pulse-dot"></span><span id="editor-status-text">正在连接…</span>
+      </span>
+      <div class="editor-actions">
+        <button class="icon-button" id="editor-reload" aria-label="刷新节点界面" title="刷新节点界面">
+          <i data-lucide="rotate-cw"></i>
+        </button>
+        <button class="button small" id="editor-fullscreen" aria-label="全屏显示" aria-pressed="false">
+          <i data-lucide="maximize"></i><span>全屏显示</span>
+        </button>
+      </div>
+    </header>
+    <div class="editor-stage">
+      <iframe id="comfy-frame" title="ComfyUI 节点工作台" allow="clipboard-read; clipboard-write; fullscreen" allowfullscreen></iframe>
+      <div class="editor-cover" id="editor-cover">
+        <span class="editor-cover-mark" aria-hidden="true"><i data-lucide="workflow"></i></span>
+        <h1 id="editor-cover-title">连接你的创作空间</h1>
+        <p id="editor-cover-detail">ComfyUI 就绪后将在这里显示完整节点界面。</p>
+        <button class="button primary" id="editor-start" hidden><i data-lucide="power"></i>一键启动 ComfyUI</button>
+        <button class="button" id="editor-retry" hidden><i data-lucide="rotate-cw"></i>重新加载工作台</button>
+      </div>
     </div>
-  </div>
-</section>
+  </section>
 </div>
-<div id="task-strip" class="task-strip" hidden><span class="spinner"></span><div><strong id="task-title">正在执行</strong><span id="task-detail">请稍候…</span></div><button class="text-button" id="task-details">查看详情<i data-lucide="arrow-up-right"></i></button></div>
+
+<div id="task-strip" class="task-strip" hidden>
+  <span class="spinner"></span>
+  <div>
+    <strong id="task-title">正在执行</strong>
+    <span id="task-detail">请稍候…</span>
+  </div>
+  <button class="text-button" id="task-details">查看详情<i data-lucide="arrow-up-right"></i></button>
+</div>
 <div id="toast-region" class="toast-region" aria-live="polite"></div>
-<dialog id="modal"><div class="modal-heading"><div><span class="eyebrow" id="modal-eyebrow">COMFY / CONTROL</span><h2 id="modal-title"></h2></div><button class="icon-button" id="modal-close" aria-label="关闭窗口"><i data-lucide="x"></i></button></div><div id="modal-content"></div></dialog>
-</body></html>
+<dialog id="modal">
+  <div class="modal-heading">
+    <div>
+      <span class="eyebrow" id="modal-eyebrow">COMFY / CONTROL</span>
+      <h2 id="modal-title"></h2>
+    </div>
+    <button class="icon-button" id="modal-close" aria-label="关闭窗口"><i data-lucide="x"></i></button>
+  </div>
+  <div id="modal-content"></div>
+</dialog>
+</body>
+</html>

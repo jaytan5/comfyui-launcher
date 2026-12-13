@@ -11,22 +11,26 @@ const viewSource = source.slice(0, source.indexOf("document.addEventListener('cl
 function setup() {
   const elements = new Map();
   let frameLoads = 0;
+  let frameCleared = 0;
   function element(selector) {
     if (!elements.has(selector)) {
-      const el = { hidden: false, disabled: false, textContent: '', classList: { toggle() {} } };
-      if (selector === '#comfy-frame') Object.defineProperty(el, 'src', {set() {frameLoads++;}});
+      const el = { hidden: false, disabled: false, textContent: '', innerHTML: '', title: '', style: {}, classList: { toggle() {} } };
+      if (selector === '#comfy-frame') {
+        Object.defineProperty(el, 'src', { set() { frameLoads++; } });
+        el.removeAttribute = attr => { if (attr === 'src') frameCleared++; };
+      }
       elements.set(selector, el);
     }
     return elements.get(selector);
   }
   const context = vm.createContext({
-    document: {querySelector: element, querySelectorAll: () => []},
+    document: { querySelector: element, querySelectorAll: () => [] },
     window: {}, setTimeout: () => 1, clearTimeout() {},
   });
-  vm.runInContext(viewSource + ';globalThis.view = {state, setStatus, syncWorkspace};', context);
+  vm.runInContext(viewSource + ';globalThis.view = {state, setStatus, syncWorkspace, renderStatus};', context);
   const view = context.view;
-  Object.assign(view.state, {workspaceOpen: true, connected: true, editorUrl: 'http://127.0.0.1:8189'});
-  return {...view, element, frameLoads: () => frameLoads};
+  Object.assign(view.state, { workspaceOpen: true, connected: true, editorUrl: 'http://127.0.0.1:8189' });
+  return { ...view, element, frameLoads: () => frameLoads, frameCleared: () => frameCleared };
 }
 
 function status(online, pid = 42, jobs = []) {
@@ -129,4 +133,31 @@ test('a new ready process reloads the iframe even when the URL stays the same', 
   assert.equal(view.state.frameLoaded, false);
   assert.equal(view.state.framePid, 43);
   assert.equal(view.element('#editor-cover').hidden, false);
+});
+
+test('stopped process recycles hidden iframe src and state', () => {
+  const view = setup();
+  loaded(view);
+  view.setStatus(status(false, null));
+  view.syncWorkspace();
+  assert.equal(view.frameCleared(), 1);
+  assert.equal(view.state.frameUrl, '');
+  assert.equal(view.state.frameLoaded, false);
+  assert.equal(view.state.framePid, null);
+});
+
+test('unresponsive stoppable service keeps force-stop button enabled', () => {
+  const view = setup();
+  const payload = {
+    ...status(false, 42),
+    gpu: { devices: [] },
+    models: { bytes: 0 },
+    model_count: 0,
+    environment: null,
+  };
+  view.setStatus(payload);
+  view.renderStatus();
+  assert.equal(view.state.status.service.state, 'unresponsive');
+  assert.equal(view.element('#launch-button').disabled, false);
+  assert.equal(view.element('#launch-button span').textContent, '强制停止服务');
 });
